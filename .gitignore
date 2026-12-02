@@ -6,6 +6,7 @@
 !/README.md
 !/backend/README.md
 !/frontend/README.md
+!/AGENTS.md
 !backend/skills/**/SKILL.md
 # Credentials and local configuration
 .env
