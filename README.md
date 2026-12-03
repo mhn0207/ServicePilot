@@ -72,6 +72,8 @@ docker compose -p servicepilot-local -f docker-compose.yml -f docker-compose.web
 
 ## 本地开发与自动化测试
 
+Windows 原生安装完整后端时，Python 3.12 需要用 C++ 编译器构建 Chroma 的依赖。可预先安装 Visual Studio Build Tools 的「使用 C++ 的桌面开发」工作负载。只想体验工作台可直接使用仅需预编译包的[离线演示](docs/demo/README.md)，完整服务也可按上面的 Docker 步骤启动。
+
 ```bash
 # 1. 后端测试（在 backend/ 目录下使用 Python 3.12 虚拟环境）
 python -X utf8 -m pip install -r requirements-dev.txt

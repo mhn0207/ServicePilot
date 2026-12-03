@@ -134,7 +134,7 @@ SQLite 文件位于 `backend/data/sandbox/business.sqlite3`，Compose 使用 `sa
 
 ## 离线测试
 
-使用项目自己的虚拟环境；安装步骤仅在准备环境时执行：
+完整测试使用 Python 3.12 虚拟环境。Chroma 依赖 `chroma-hnswlib==0.7.6`，该版本在 PyPI 上没有 Windows CPython 3.12 的预编译包。Windows 原生安装时需先通过 Visual Studio Installer 安装「使用 C++ 的桌面开发」（含 MSVC 和 Windows SDK），再重新打开终端。体验工作台可使用单独的演示依赖。[发行文件](https://pypi.org/project/chroma-hnswlib/0.7.6/#files) · [无模型 Key 的本地演示](../docs/demo/README.md)
 
 ```powershell
 python -X utf8 -m pip install -r requirements-dev.txt
