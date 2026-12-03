@@ -372,12 +372,14 @@ def test_cli_matrix_replay_compare_validation_guard_and_no_overwrite(tmp_path,mo
 
 def test_default_offline_process_has_no_online_side_effects(tmp_path):
     program='''
-import sys,pathlib,inspect
+import sys,pathlib,socket
 sys.path.insert(0,sys.argv[1])
 def guard(event,args):
     if event=='socket.connect':
-        # Windows asyncio 的 socketpair 使用本地自连接；只允许标准库这一条路径。
-        if not any(f.function=='socketpair' and f.filename.endswith('socket.py') for f in inspect.stack()):
+        # Windows asyncio uses the standard library socket pair to wake its event loop.
+        address = args[1]
+        if not (sys._getframe(1).f_code is getattr(socket.socketpair, '__code__', None)
+                and isinstance(address, tuple) and address[0] in ('127.0.0.1', '::1')):
             raise AssertionError('offline external network')
     if event=='open' and isinstance(args[0],(str,bytes)):
         name=str(args[0]).replace(chr(92),'/').lower()

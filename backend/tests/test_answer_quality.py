@@ -626,10 +626,12 @@ def test_provider_rejects_unsafe_endpoint_without_exposing_secret(url):
 
 def test_default_subprocess_cannot_read_env_database_or_network(tmp_path):
     script = r'''
-import builtins, pathlib, sys, io, socket, inspect
+import builtins, pathlib, sys, io, socket
 def guard(event,args):
     if event=='socket.connect':
-        if not any(f.function=='socketpair' and f.filename.endswith('socket.py') for f in inspect.stack()):
+        address = args[1]
+        if not (sys._getframe(1).f_code is getattr(socket.socketpair, '__code__', None)
+                and isinstance(address, tuple) and address[0] in ('127.0.0.1', '::1')):
             raise AssertionError('external socket connect')
     if event=='open' and isinstance(args[0],(str,bytes)):
         name=str(args[0]).replace(chr(92),'/').lower()
