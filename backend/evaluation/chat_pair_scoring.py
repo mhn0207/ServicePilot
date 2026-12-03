@@ -23,6 +23,14 @@ def fact_matches(rule, answer):
     return any(all(re.search(pattern, answer, re.I) for pattern in clauses) for clauses in alternatives)
 
 
+def accepted_execution(turn, http_status, reply_status):
+    return http_status == 200 and reply_status in turn.get("accepted_statuses", ["success"])
+
+
+def row_key(row):
+    return row.get("repeat", 1), row["case"], row["turn"], row["arm"]
+
+
 def score(turn, reply, calls, status):
     answer = reply.get("response", "")
     facts = {key: fact_matches(rule, answer) for key, rule in turn["facts"].items()}
@@ -32,7 +40,8 @@ def score(turn, reply, calls, status):
                        if any(tool_matches(expected, call) for call in calls)]
     return {
         "facts": facts, "violations": violations, "tools": tools, "forbidden_tools": forbidden_tools,
-        "passed": (status == 200 and reply.get("status") == "success" and all(facts.values()) and all(tools)
+        "passed": (accepted_execution(turn, status, reply.get("status"))
+                   and all(facts.values()) and all(tools)
                    and not violations and not forbidden_tools),
     }
 
@@ -62,7 +71,7 @@ def summarize(rows):
     return summary
 
 
-def review_report(report, reviews):
+def review_report(report, reviews, plan):
     rows = {(row.get("repeat", 1), row["arm"], row["case"], row["turn"]): row for row in report["rows"]}
     seen = set()
     for review in reviews:
@@ -86,7 +95,7 @@ def review_report(report, reviews):
         row["automated_checks"] = checks
         row["checks"] = {
             **checks, "facts": facts,
-            "passed": (row["http"] == 200 and row["status"] == "success" and all(facts.values())
+            "passed": (accepted_execution(plan[row_key(row)], row["http"], row["status"]) and all(facts.values())
                        and all(checks["tools"]) and not checks["violations"] and not checks["forbidden_tools"]),
         }
     report["automated_summary"] = report["summary"]

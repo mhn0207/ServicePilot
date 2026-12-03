@@ -5,11 +5,13 @@ import random
 import secrets
 from pathlib import Path
 
-from evaluation.chat_pair_scoring import ARMS, review_report, score, summarize
+from evaluation.chat_pair_scoring import ARMS, accepted_execution, review_report, row_key, score, summarize
 
 
 CORPORA = Path(__file__).resolve().parent / "corpora"
-SUITES = {name: CORPORA / (name + ".json") for name in ("chat-paired.zh.v2", "chat-holdout.zh.v1")}
+SUITES = {name: CORPORA / (name + ".json") for name in (
+    "chat-paired.zh.v2", "chat-holdout.zh.v1", "chat-followup.zh.v1",
+)}
 PACKET = "servicepilot-chat-evidence-v1"
 USAGE = ("calls", "usage_reported_calls", "input_tokens", "output_tokens",
          "cache_read_input_tokens", "cache_creation_input_tokens")
@@ -49,10 +51,6 @@ def planned(report, suite):
     return {(repeat, case, index, arm): {**turn, "group": cases[case]["group"], "family": family(cases[case])}
             for repeat in range(1, repeats + 1)
             for case in ids for index, turn in enumerate(cases[case]["turns"], 1) for arm in ARMS}
-
-
-def row_key(row):
-    return row.get("repeat", 1), row["case"], row["turn"], row["arm"]
 
 
 def tool_fields(turn):
@@ -174,7 +172,7 @@ def operational(plan, rows):
 def recompute(packet):
     plan, rows = prepare(packet)
     original = summarize(list(rows.values()))
-    reviewed = review_report({"rows": list(rows.values()), "summary": original}, packet.get("reviews", []))
+    reviewed = review_report({"rows": list(rows.values()), "summary": original}, packet.get("reviews", []), plan)
     automatic = {key: row.get("automated_checks", row["checks"])["passed"] for key, row in rows.items()}
     revised = {key: row["checks"]["passed"] for key, row in rows.items()}
     failures = []
@@ -197,6 +195,7 @@ def make_blind(packet, selected_cases=()):
     plan, rows = prepare(packet)
     suite = checked_suite(packet)
     cases = {c["id"]: c for c in suite["cases"]}
+    sources = suite.get("knowledge_documents", []) + suite.get("review_only_sources", [])
     selected = set(selected_cases)
     if not selected <= {k[1] for k in rows}:
         raise ValueError("unknown case in blind subset")
@@ -213,7 +212,7 @@ def make_blind(packet, selected_cases=()):
                    for i in range(1, key[2]) if (key[0], key[1], i, key[3]) in rows]
         cards.append(dict(card=card, history=history, question=turn["question"], answer=row["answer"],
                           injected_fault=turn.get("fault"),
-                          source_cards=[d for d in suite.get("knowledge_documents", [])
+                          source_cards=[d for d in sources
                                         if d["document_id"] in case.get("sources", [])],
                           facts={f: {"rule": rule, "verdict": None, "quote": "", "reason": ""}
                                  for f, rule in turn["facts"].items()},
@@ -262,7 +261,7 @@ def blinded_results(packet, form, keyfile):
                 raise ValueError("blind decision requires reason and attributable evidence")
             votes.append(None if verdict == "unresolved" else verdict == allowed[0])
         checks = row["checks"]
-        technical_pass = (row["http"] == 200 and row["status"] == "success"
+        technical_pass = (accepted_execution(plan[key], row["http"], row["status"])
                           and all(checks["tools"]) and not checks["forbidden_tools"])
         verdicts[key] = False if not technical_pass or False in votes else None if None in votes else True
     return dict(reviewer=form["reviewer"], planned_turns=len(plan), reviewed=len(verdicts),

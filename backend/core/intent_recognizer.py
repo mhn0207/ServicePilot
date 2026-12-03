@@ -157,8 +157,8 @@ _ERROR_CONTEXT = ("报错", "错误", "状态码", "异常", "失败", "登录",
                   "error", "http", "status", "code")
 
 
-def extract_error_codes(message: str) -> List[str]:
-    """只提取技术上下文里的三位错误码，供意图规则和路由共同使用。"""
+def extract_error_codes(message: str, *, technical_passage: bool = False) -> List[str]:
+    """识别三位错误码。用户输入需要技术上下文，技术资料可直接列出代码。"""
     amount_spans = [match.span() for match in AMOUNT.finditer(message)]
 
     def outside_amount(match):
@@ -169,7 +169,7 @@ def extract_error_codes(message: str) -> List[str]:
     for match in _CONTEXTUAL_ERROR_CODE.finditer(message):
         start, end = match.span(1)
         window = message[max(0, start - 12):end + 12].lower()
-        if outside_amount(match) and any(keyword in window for keyword in _ERROR_CONTEXT):
+        if outside_amount(match) and (technical_passage or any(keyword in window for keyword in _ERROR_CONTEXT)):
             codes.append(match[1])
     return list(dict.fromkeys(codes))
 

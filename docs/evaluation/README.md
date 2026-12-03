@@ -90,6 +90,25 @@ python -X utf8 scripts/chat_pair_evidence.py grade ../docs/evaluation/holdout-pa
 
 ## 匿名复核与复跑
 
+### 2026-12-03 冻结的新题
+
+为下一次真实模型验收冻结了 5 个合成场景，每臂 6 轮，共 12 份计划答复。四张新操作卡分别涉及标签机报修、短租押金差额、封签复验和盘点机校准。每臂有 11 项事实和 6 项工具断言。封签追问允许使用上一轮上下文。操作卡未给出到账日的场景接受明确说明证据不足的部分答复，仍要求真实取证；其他场景要求成功完成。[冻结题与逐题规则](../../backend/evaluation/corpora/chat-followup.zh.v1.json)
+
+本组在调用模型前完成冻结。两道押金题共用一张操作卡，跨域题复用沙盒既有订单和已知流水事实；产品操作、问法、场景组合均重新编写。本次聊天回归中“401、403 与重复扣款”的例子使用固定模型，单列为修复验收，该题未纳入这里的新题。题库统一为 LF 换行后的 SHA-256 是 `71f07021870de73fef2f1c6f93d6b95e1e0cdf989e01cb74ac8fd2bd77a3e727`。
+
+首次调用前已用合成正反例核对返款时限、第二笔扣款状态和报修编号的评分方向。预先约定对 5 个场景的全部 12 份计划答复做一次匿名独立 AI 复核，保留自动原判和未决项，并单列复核结果。复核者可见跨域题的只读合成流水卡，应用检索库只接收四张产品操作卡。此复核属于 AI 判断，未经过独立人工标注。尚未执行的轮次没有模型成绩。
+
+有已获准使用的模型后，在 `backend/` 执行下列命令。凭据文件的示例路径指向单独准备的测试配置；第一轮将请求每个场景的两个对照臂，工具循环可能导致多次模型调用。
+
+```powershell
+docker build --target production -t servicepilot-zh-followup:local .
+python -X utf8 scripts/evaluate_chat_pairs.py --suite followup --image servicepilot-zh-followup:local --provider-env C:/servicepilot-test/provider.env --output data/eval/followup-run.json
+python -X utf8 scripts/chat_pair_evidence.py export data/eval/followup-run.json --output data/eval/followup-packet.json
+python -X utf8 scripts/chat_pair_evidence.py replay data/eval/followup-packet.json
+```
+
+### 创建盲评表
+
 用以下两个命令创建复核表并合并已填判断。只给复核者 `cards.json`，将映射文件留在本地。加 `--case CASE_ID` 可同时抽取该案例的两个臂。复核者可见同会话的上下文、问题、原文答复、相关操作卡和预标规则，不显示臂标签、延迟、Token 或自动分数。答复中的自然措辞有时能暗示对照臂。覆盖事实和指出违规须引用答复原文，每条已判记录须说明理由；留空或不确定计为未决。单纯未见某事实可记录缺失理由。
 
 ```powershell

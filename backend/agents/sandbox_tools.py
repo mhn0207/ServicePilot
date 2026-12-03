@@ -76,6 +76,34 @@ def _passages(searches):
                 yield hit
 
 
+def _diagnostic_sections(req, searches):
+    codes = extract_error_codes(req.message)
+    evidence = {}
+    for hit in _passages(searches):
+        title = hit.get("title") or "知识库"
+        content = hit["content"].strip()
+        section = f'排障参考《{title}》：\n{content}'
+        if not codes:
+            return [section], True
+        for code in extract_error_codes(f'{title}\n{content}', technical_passage=True):
+            evidence.setdefault(code, section)
+
+    if not codes:
+        return ["本轮缺少可引用的排查资料。请提供故障提示、发生时间或相关操作卡名称。"], False
+    sections = []
+    complete = True
+    for code in codes:
+        section = evidence.get(code)
+        if section is None:
+            guidance = lookup_error_code(req, {"error_code": code})
+            section = f'{code} 排障建议：' + "；".join(guidance["next_steps"]) + "。"
+            if not guidance["recognized"]:
+                complete = False
+        if section not in sections:
+            sections.append(section)
+    return sections, complete
+
+
 def format_ledger_answer(req, results: dict, *, supporting_searches=None) -> tuple[str, bool]:
     targets = sandbox_order_targets(req)
     sections = [] if targets else ["请提供完整的沙盒订单号，例如 ORD- 后接 8 位数字。"]
@@ -105,18 +133,9 @@ def format_ledger_answer(req, results: dict, *, supporting_searches=None) -> tup
     if supporting_searches is not None:
         # A model's troubleshooting prose may also assert what happened to this
         # order. Use reference material or local diagnostic instructions directly.
-        codes = extract_error_codes(req.message)
-        related = next((hit for hit in _passages(supporting_searches)
-                        if not codes or any(code in f'{hit.get("title", "")} {hit["content"]}' for code in codes)), None)
-        if related:
-            sections.insert(0, f'排障参考《{related.get("title") or "知识库"}》：\n{related["content"].strip()}')
-        elif codes:
-            for code in reversed(codes):
-                guidance = lookup_error_code(req, {"error_code": code})
-                sections.insert(0, f'{code} 排障建议：' + "；".join(guidance["next_steps"]) + "。")
-        else:
-            sections.insert(0, "本轮缺少可引用的排查资料。请提供故障提示、发生时间或相关操作卡名称。")
-            complete = False
+        diagnostics, covered = _diagnostic_sections(req, supporting_searches)
+        sections = diagnostics + sections
+        complete = complete and covered
     return "\n\n".join(sections), complete
 
 

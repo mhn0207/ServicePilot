@@ -30,6 +30,8 @@
 
 涉及目录或文件 `backend/agents/agent_orchestrator.py`。
 
+- **同一工单包含多个错误码与账单请求**。此前技术分支检索到 401 资料后，合并答复会漏掉同一工单里的 403，并返回已完成。现在逐个错误码选择排障资料，共用同一资料时只引用一次；缺少命中时使用本地错误码说明，仍无法识别时请求补充并标记部分完成。账单结论继续来自该订单流水。回归见 `tests/test_chat_reliability.py::test_cross_domain_chat_preserves_verified_ledger`。
+
 - **`run_parallel` 共享可变 `Request` 导致并发状态污染**：
   - **坑点**：`Request` dataclass 中的 `tool_attempts: List` 和 `unsafe_tool_calls: set` 是可变引用。若 `run_parallel` 直接将同一个 `req` 传给多个并发协程 `[self._execute(req, at) for at in agent_types]`，各分支会并发读写同一个列表与集合。
   - **当前实现**：每个分支独立记录工具轨迹和账单结果。副作用工具的占用集合在同一轮内共享，在第一次等待前登记，避免两个分支同时执行同一写操作。详见 `tests/test_chat_reliability.py::test_parallel_branches_reserve_same_write_once`。

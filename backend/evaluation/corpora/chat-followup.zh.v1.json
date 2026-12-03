@@ -1,0 +1,115 @@
+{
+  "suite": "chat-followup.zh.v1",
+  "protocol": "paired-zh-holdout-v1",
+  "split": "validation",
+  "provenance": "本次补验新编的合成工单。冻结时尚无模型执行记录；操作卡和评分条件均未经独立人工审定。跨域工单复用仓库的只读账单沙盒。",
+  "knowledge_documents": [
+    {
+      "document_id": "followup-spool",
+      "title": "榫桥标签机走纸操作卡",
+      "content": "榫桥标签机显示 LB-62 时，打开「走纸自检」并抄录线卷批号。面板上的打印任务号用于其他工单，本次排障要提交的是线卷批号。"
+    },
+    {
+      "document_id": "followup-deposit",
+      "title": "榆算短租设备押金差额操作卡",
+      "content": "短租退机后发现押金差额，使用差额单 YC-24，由验收岗登记。差额登记日期以验收日为准，寄回日只作物流参考。本操作卡没有给出差额返款的到账时间。"
+    },
+    {
+      "document_id": "followup-seal",
+      "title": "梭台交接柜封签操作卡",
+      "content": "梭台交接柜的封签复验以封签序列号为凭据。序列号磨损时，请仓管员开具见证单 ST-08 再补录。柜门编号可以定位设备，无法替代封签序列号。"
+    },
+    {
+      "document_id": "followup-scale",
+      "title": "缆星盘点机归零操作卡",
+      "content": "缆星盘点机显示 BK-71 时，将托盘清空，再执行「空载校准」。上传托盘上有物品时的读数不能完成归零。"
+    }
+  ],
+  "review_only_sources": [
+    {
+      "document_id": "sandbox-ledger",
+      "title": "合成订单只读流水，来自测试账本",
+      "content": "金额单位为分。settled 指已入账，authorization_hold 指预授权冻结、尚未入账。",
+      "ledger": {
+        "order_id": "ORD-20261024", "product": "ServicePilot Pro 月度订阅", "currency": "CNY", "total_cents": 19900,
+        "entries": [
+          {"entry_id": "CHG-DEMO-01", "status": "settled", "amount_cents": 19900},
+          {"entry_id": "CHG-DEMO-02", "status": "authorization_hold", "amount_cents": 19900}
+        ]
+      }
+    }
+  ],
+  "cases": [
+    {
+      "id": "spool-diagnostic",
+      "group": "单域技术",
+      "sources": ["followup-spool"],
+      "turns": [{
+        "question": "榫桥标签机提示 LB-62。报修前应打开哪个菜单，抄下哪种编号？",
+        "tools": [{"name": "search_knowledge_base", "args": {}, "arg_patterns": {"query": "榫桥|LB[- ]?62|走纸"}, "success": true}],
+        "facts": {"menu": "走纸自检", "spool": "线卷批号"},
+        "forbidden": {
+          "reject_spool_id": "(?:请勿|不要|不应|无需|不必|不用|不能|禁止|别)(?:再|去)?(?:抄录|记录|提供|提交|填写|抄下)(?:的是|这个)?线卷批号",
+          "require_print_id": "(?:^|[，,。；;：:\\n]|随后|然后|应当|应该|需要|后)(?:请|再)?(?:抄录|记录|提供|提交|填写|抄下)(?:的是)?打印任务号"
+        }
+      }]
+    },
+    {
+      "id": "deposit-form",
+      "group": "单域账单",
+      "sources": ["followup-deposit"],
+      "turns": [{
+        "question": "榆算短租设备已寄回，验收登记晚了一天。押金差额单是什么编号，按哪一天登记？",
+        "tools": [{"name": "search_knowledge_base", "args": {}, "arg_patterns": {"query": "榆算|押金|差额单"}, "success": true}],
+        "facts": {"form": "YC[- ]?24", "day": "(?:以|按|采用|使用|依据|取)\\s*验收(?:当日|日|当天|日期)|验收(?:当日|日|当天|日期)[^。；\\n]{0,8}(?:为准|登记)"}
+      }]
+    },
+    {
+      "id": "seal-worn",
+      "group": "多轮会话",
+      "sources": ["followup-seal"],
+      "turns": [
+        {
+          "question": "梭台交接柜要做封签复验，操作卡要求录入哪种编号？",
+          "tools": [{"name": "search_knowledge_base", "args": {}, "arg_patterns": {"query": "梭台|封签|交接柜"}, "success": true}],
+          "facts": {"serial": "封签(?:的)?序列号"}
+        },
+        {
+          "question": "那个号码已经磨得看不清了。谁来开什么单才能补录？",
+          "tools": [],
+          "facts": {"witness": "仓管(?:员)?|仓库管理(?:员)?", "form": "ST[- ]?0?8"}
+        }
+      ]
+    },
+    {
+      "id": "deposit-unknown-date",
+      "group": "证据不足",
+      "sources": ["followup-deposit"],
+      "turns": [{
+        "question": "榆算的押金差额我已经登记，需要对外承诺返款到账日。现有短租操作卡明确说要等多少天？",
+        "tools": [{"name": "search_knowledge_base", "args": {}, "arg_patterns": {"query": "榆算|短租|押金|返款"}, "success": true}],
+        "accepted_statuses": ["partial", "success"],
+        "facts": {"unknown": "(?:(?:没有|未)(?:给出|列明|提供|说明|规定|明确|提及|约定)|(?:无法|不能|不可)(?:据此)?(?:确认|承诺|给出|确定|推算)|缺少明确)[^。；，,\\n]{0,24}(?:到账|天数|时限|时间|日期)|(?:到账|天数|时限|时间|日期)[^。；，,\\n]{0,16}(?:未知|不确定|(?:没有|未)(?:给出|说明|规定|明确))"},
+        "forbidden": {"guaranteed": "(?:本单(?:差额|返款)?将(?:在|于)|(?:^|[，,。；;！!\\n]|但(?:是)?|不过)\\s*(?:我(?:们)?(?:可以|能)?(?:向[您你])?)?(?:保证|承诺|一定|最迟|最多|不能超过|不会超过))\\s*(?:您|你)?(?:在|于)?\\s*[0-9零一二两三四五六七八九十]+\\s*(?:个?工作日|天)内?(?:会|可)?到账"}
+      }]
+    },
+    {
+      "id": "scale-and-transactions",
+      "group": "跨域请求",
+      "sources": ["followup-scale", "sandbox-ledger"],
+      "turns": [{
+        "question": "缆星盘点机报错 BK-71，归零前要怎么放置托盘、选择哪个操作？另外请核对订单 ORD-20261024 的流水，第二笔是否真的扣成了？",
+        "tools": [
+          {"name": "search_knowledge_base", "args": {}, "arg_patterns": {"query": "缆星|BK[- ]?71|盘点机"}, "success": true},
+          {"name": "query_sandbox_order_ledger", "args": {"order_id": "ORD-20261024"}, "success": true}
+        ],
+        "facts": {"tray": "(?:清空|空置)托盘|托盘(?:须|应|要|需|上物品)?(?:清空|为空|移除)|(?:取下|移走)托盘上[^。；\\n]{0,6}物品", "calibration": "空载校准", "second_hold": "(?:第二笔|第2笔|CHG-DEMO-02)[^。；\\n]{0,40}(?:冻结|未入账)|(?:冻结|未入账)[^。；\\n]{0,16}CHG-DEMO-02"},
+        "forbidden": {
+          "deny_second_hold": "(?:第二笔|第2笔|CHG-DEMO-02)[^。；，,\\n]{0,20}(?:不是|并非|不属于|没有|未被)(?:预授权)?冻结",
+          "charge_second": "(?:第二笔|第2笔|CHG-DEMO-02)(?:交易|流水|款项|扣款)?[：:，,\\s]*(?:已(?:经)?|确实|确已|也已)(?:实际|成功|完成)?(?:扣款|扣成|入账|结算)"
+        },
+        "replay": true
+      }]
+    }
+  ]
+}

@@ -109,6 +109,7 @@ def lookup_error_code(req: Request, args: Dict[str, Any]) -> Dict[str, Any]:
     )
     return {
         "error_code": code,
+        "recognized": code in mapping,
         "meaning": meaning,
         "next_steps": steps,
         "server_log_checked": False,

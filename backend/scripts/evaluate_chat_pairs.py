@@ -16,12 +16,14 @@ from dotenv import dotenv_values
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SUITE = ROOT / "evaluation/corpora/chat-paired.zh.v2.json"
-HOLDOUT = ROOT / "evaluation/corpora/chat-holdout.zh.v1.json"
 FAULT_FILE = "/tmp/servicepilot-ledger-unavailable"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+from evaluation.chat_pair_evidence import SUITES, checked_suite, planned
 from evaluation.chat_pair_scoring import ARMS, fact_matches, review_report, score, summarize
+
+SUITE = SUITES["chat-paired.zh.v2"]
+LIVE_SUITES = {"v2": SUITE, "holdout": SUITES["chat-holdout.zh.v1"], "followup": SUITES["chat-followup.zh.v1"]}
 
 
 def docker(*args, env=None, check=True):
@@ -199,7 +201,7 @@ def main():
     parser.add_argument("--reviews", type=Path)
     parser.add_argument("--verify-shared-knowledge", action="store_true")
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--suite", choices=["v2", "holdout"], default="v2")
+    parser.add_argument("--suite", choices=LIVE_SUITES, default="v2")
     parser.add_argument("--case")
     parser.add_argument("--repeat", type=int, default=1, choices=range(1, 6))
     args = parser.parse_args()
@@ -215,7 +217,7 @@ def main():
             parser.error("review identity does not match the report")
         if report["status"] != "completed" or "automated_summary" in report:
             parser.error("review requires an original completed report")
-        reviewed = review_report(report, reviews["reviews"])
+        reviewed = review_report(report, reviews["reviews"], planned(report, checked_suite(report)))
         with args.output.open("x", encoding="utf-8") as output:
             json.dump(reviewed, output, ensure_ascii=False, indent=2)
             output.write("\n")
@@ -226,12 +228,13 @@ def main():
     if not config.get("ANTHROPIC_API_KEY") or not config.get("ANTHROPIC_MODEL"):
         parser.error("provider config requires ANTHROPIC_API_KEY and ANTHROPIC_MODEL")
     provider = {key: config.get(key) or "" for key in ("ANTHROPIC_API_KEY", "ANTHROPIC_MODEL", "ANTHROPIC_BASE_URL")}
-    suite_path = HOLDOUT if args.suite == "holdout" else SUITE
+    suite_path = LIVE_SUITES[args.suite]
     suite = json.loads(suite_path.read_bytes())
     cases = [case for case in suite["cases"] if not args.case or case["id"] == args.case]
     if not cases:
         parser.error("--case is absent from the selected suite")
-    if args.suite == "holdout":
+    direct_retrieval = args.suite in {"holdout", "followup"}
+    if direct_retrieval:
         provider["SERVICEPILOT_CHAT_PAIR_RETRIEVAL"] = "direct-3"
     run_id = f"servicepilot-pair-{secrets.token_hex(4)}"
     token = secrets.token_urlsafe(32)
@@ -244,7 +247,7 @@ def main():
         "scoring": "fact alternatives across spans plus exact tool checks; attach manual reviews for semantic exceptions",
         "repeats": args.repeat, "case_ids": [case["id"] for case in cases],
         "planned_turns_per_arm": args.repeat * sum(len(case["turns"]) for case in cases),
-        "retrieval_policy": "direct hybrid, top_k=3" if args.suite == "holdout" else "production role defaults",
+        "retrieval_policy": "direct hybrid, top_k=3" if direct_retrieval else "production role defaults",
         "rows": rows,
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)

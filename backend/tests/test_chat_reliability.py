@@ -749,7 +749,7 @@ async def test_cross_domain_chat_preserves_verified_ledger(
         }])
 
     model.messages.create.side_effect = reply
-    message = f"登录时报 401，同时订单 {order} 疑似重复扣款，请分别说明如何处理"
+    message = f"登录时报 401，导出报 403，同时订单 {order} 疑似重复扣款，请分别说明如何处理"
     payload = body(message)
     response = await http.post("/chat", json=payload, headers=owner)
     assert response.status_code == 200
@@ -758,6 +758,7 @@ async def test_cross_domain_chat_preserves_verified_ledger(
     assert ORDER_LOOKUP in result["tools_used"]
     read.assert_called_once_with(DEMO_USER_ID, order)
     assert "401 可先检查 Token 是否过期" in result["response"]
+    assert "403 排障建议" in result["response"] and "资源权限" in result["response"]
     assert "Check $TOKEN. Check the URL." in result["response"]
     assert all(amount not in result["response"] for amount in ("888 元", "$777", "999 元"))
     assert "第二笔已结算" not in result["response"] and "两次都成功了" not in result["response"]
@@ -771,6 +772,21 @@ async def test_cross_domain_chat_preserves_verified_ledger(
     assert all("tools" in call.kwargs for call in model.messages.create.await_args_list)
     assert (await http.post("/chat", json=payload, headers=owner)).json() == result
     assert sandbox_review_ids(store) == []
+
+
+def test_composite_diagnostics_deduplicate_shared_evidence_and_flag_uncovered_codes(sandbox):
+    from agents.sandbox_tools import format_ledger_answer
+
+    store, _, _ = sandbox
+    order = DEMO_ORDER_ID
+    ledger = {order: {"success": True, **store.order_ledger(DEMO_USER_ID, order)}}
+    req = SimpleNamespace(message=f"登录报 401、导出报 403、通知报 599，核对订单 {order} 流水", retrieval_results={})
+    passages = [{"title": "套餐价目", "content": "套餐 599 元，内部资料编号 1401。"},
+                {"title": "认证与权限", "content": "401 核对签名，403 核对访问范围。"}]
+    answer, complete = format_ledger_answer(req, ledger, supporting_searches=[{"result": {"results": passages}}])
+    assert not complete and "599 排障建议" in answer and "补充完整错误信息" in answer
+    assert answer.count("核对访问范围") == 1 and "套餐价目" not in answer
+    assert "CHG-DEMO-01" in answer and "CHG-DEMO-02" in answer
 
 
 @pytest.mark.asyncio
