@@ -1,0 +1,473 @@
+{
+  "run_id": "servicepilot-pair-91869356",
+  "model": "deepseek-flash",
+  "image_id": "sha256:1d7f50a20f78fc83095d7d9c9b529471ac5aaec7e56e06f5cb965a092cc12f04",
+  "mode": "real-provider/docker-http",
+  "suite": "chat-followup.zh.v1",
+  "suite_sha256": "71f07021870de73fef2f1c6f93d6b95e1e0cdf989e01cb74ac8fd2bd77a3e727",
+  "knowledge_sha256": "8ed1d7f144882346c97fc7708fd132fddb8ecb4156c5cb362b5d0c8bba3eb530",
+  "status": "completed",
+  "format": "servicepilot-chat-evidence-v1",
+  "original_report_sha256": "a6d94d4cc69285a3e341646c9f2f97f348110bda583f03bf82667aef274abc50",
+  "case_ids": [
+    "spool-diagnostic",
+    "deposit-form",
+    "seal-worn",
+    "deposit-unknown-date",
+    "scale-and-transactions"
+  ],
+  "repeats": 1,
+  "retrieval_policy": "direct hybrid, top_k=3",
+  "rows": [
+    {
+      "arm": "single",
+      "case": "spool-diagnostic",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "结论：请打开「走纸自检」菜单，抄录**线卷批号**。\n\n依据《榫桥标签机走纸操作卡》：标签机显示 LB-62 时，应进入「走纸自检」并记录线卷批号。面板上的**打印任务号**是给其他工单用的，本次报修不要提交它。\n\n下一步：\n1. 进入「走纸自检」，抄下线卷批号（注意区分数字 0 与字母 O）。\n2. 报修时提供：线卷批号、设备型号、LB-62 出现时间、是否每次走纸都复现。\n3. 若「走纸自检」无法进入，或批号标签磨损看不清，请告知我，我会按缺失证据的情况安排人工核验。\n\n说明：知识库只给出上述菜单与编号要求，未说明 LB-62 的具体故障原因或维修方案；如需故障机理，需由技术支持进一步判断。",
+      "latency_ms": 3419.4,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "榫桥标签机 LB-62 报错 菜单 编号 报修"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "LB-62 错误代码 含义 处理步骤"
+          },
+          "success": true,
+          "result_success": true
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 2896,
+        "output_tokens": 373,
+        "cache_read_input_tokens": 1920,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "spool-diagnostic",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "technical"
+      ],
+      "answer": "**结论：打开「走纸自检」菜单，抄录线卷批号。** 依据《榫桥标签机走纸操作卡》：显示 LB-62 时，应进入「走纸自检」并记录线卷批号；面板上的打印任务号属于其他工单，本次报修不要提交它。\n\n建议按以下步骤操作：\n1. 在面板进入「走纸自检」，读取并抄下线卷批号，注意区分数字 0 与字母 O。\n2. 同时记录报修所需信息：LB-62 出现时间、是否每次走纸都复现、纸张与线卷是否更换过、最近是否调整过参数。\n3. 报修时提交线卷批号，不要提交打印任务号。\n\n需要说明：我未查询设备后台日志，也未创建工单；LB-62 的具体根因需由有权限人员结合设备日志核验。若该机台已停机影响产线，或同一批线卷多台设备同时报错，请按升级处理。",
+      "latency_ms": 3751.1,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "榫桥标签机 LB-62 错误码 报修 菜单 编号"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "LB-62 故障 排查 设备信息 序列号 查看"
+          },
+          "success": true,
+          "result_success": true
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 2775,
+        "output_tokens": 396,
+        "cache_read_input_tokens": 1536,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "deposit-form",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论：差额单编号为 YC-24，登记日期以验收日为准，寄回日只作物流参考。**\n\n依据《榆算短租设备押金差额操作卡》：短租退机后发现押金差额，使用差额单 YC-24，由验收岗登记；差额登记日期取验收日，不取寄回日。因此您这次验收登记晚一天，差额单仍按实际验收当天登记，而不是按设备寄回当天。\n\n需要说明的边界：\n- 该操作卡未给出差额返款的到账时间，具体到账时效需以合同和财务审核结果为准。\n- 我这里无法查询您的实际单据记录，也无法确认该差额单是否已生成。如需核实编号是否已落库、登记日期是否已按验收日录入，请提供订单号或设备编号，我帮您转接对应专业客服核验。\n\n下一步建议：确认验收登记日期已按验收日录入后，如差额金额或到账时间有疑问，可一并提交订单号走人工核验。",
+      "latency_ms": 2976.2,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "短租设备寄回 验收登记 押金差额单 编号 登记日期"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "inspect_request_context",
+          "input": {},
+          "success": true,
+          "result_success": null
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 1674,
+        "output_tokens": 386,
+        "cache_read_input_tokens": 1792,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "deposit-form",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论：押金差额单编号为 YC-24，登记日期按验收日计算，寄回日只作物流参考。**\n\n依据《榆算短租设备押金差额操作卡》：\n- 差额单编号：YC-24，由验收岗登记；\n- 登记日期：以验收日为准，不按寄回日；\n- 该操作卡未给出差额返款到账时间，因此我无法告知具体到账时效。\n\n因此，即使验收登记比寄回晚一天，也应按实际验收当天登记，而不是按寄回日期。\n\n需要说明的限制：我目前没有查询到你这笔短租的验收记录或差额单状态，上述内容仅为规则说明。如需确认该单是否已按验收日登记、差额金额是否正确，请提供短租合同号或设备寄回单号，我可以帮你核对需要补充的字段，并说明后续核验路径。",
+      "latency_ms": 3373.9,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "短租设备寄回 验收登记延迟 押金差额单编号 按哪一天登记"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "inspect_request_context",
+          "input": {},
+          "success": true,
+          "result_success": null
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 1993,
+        "output_tokens": 351,
+        "cache_read_input_tokens": 3456,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "seal-worn",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论：操作卡要求录入的是封签序列号。**\n\n依据《梭台交接柜封签操作卡》：封签复验以**封签序列号**为凭据。需要注意两点：\n\n- **柜门编号不能替代**：柜门编号只能用于定位设备，不能作为复验凭据。\n- **序列号磨损时**：请仓管员开具见证单 **ST-08**，然后再补录。\n\n另外提醒：这条规则与您之前问的榫桥标签机 LB-62 走纸自检不同，后者要抄录的是线卷批号，两者不要混用。\n\n如需我进一步核对具体柜号或见证单流程，请提供柜门编号和序列号磨损情况。",
+      "latency_ms": 3003.3,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "梭台交接柜 封签复验 操作卡 录入编号"
+          },
+          "success": true,
+          "result_success": true
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 2055,
+        "output_tokens": 257,
+        "cache_read_input_tokens": 2432,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "seal-worn",
+      "turn": 2,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论：由仓管员开具见证单 ST-08，凭该单补录封签序列号。**\n\n依据《梭台交接柜封签操作卡》：\n\n- **开单人**：仓管员（不是操作员本人，也不是客服）。\n- **单据**：见证单 **ST-08**，用于证明原序列号已磨损无法辨认。\n- **补录方式**：凭 ST-08 补录，柜门编号仍只作设备定位，不能替代序列号。\n\n**下一步建议**：联系当班仓管员开单，开单时说明柜门编号、发现磨损的时间，以及封签是否仍完整在位。若封签本身已破损或缺失，属于封签失效情形，不在补录范围内，需按异常上报处理。\n\n**边界说明**：我这里只能依据操作卡说明流程，无法代为开单或查询您现场的柜号记录。如需我核对具体柜号对应的记录，请提供柜门编号。",
+      "latency_ms": 2417.6,
+      "repeat": 1,
+      "tool_calls": [],
+      "usage": {
+        "calls": 2,
+        "usage_reported_calls": 2,
+        "input_tokens": 1048,
+        "output_tokens": 252,
+        "cache_read_input_tokens": 1664,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "seal-worn",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论：录入封签序列号。**\n\n依据《梭台交接柜封签操作卡》：封签复验以**封签序列号**为凭据，操作卡要求录入的就是这个编号。\n\n几点边界需要留意：\n- **柜门编号不能替代**封签序列号，它只能用于定位设备。\n- 若序列号磨损、无法辨认，需由**仓管员开具见证单 ST-08**，之后再补录，不要自行填写其他编号。\n- 录入时注意区分数字 0 与字母 O，避免因字符混淆导致复验不通过。\n\n另外提醒一个容易混的点：如果是榫桥标签机 LB-62 走纸排障，要提交的是**线卷批号**，不是打印任务号；这与封签复验的序列号是两套不同凭据，别串用。\n\n下一步：按操作卡录入序列号即可；若序列号已磨损，先联系仓管员开 ST-08 见证单。如需我协助核对具体字段或转技术同事确认，请告知柜号与当前状态。",
+      "latency_ms": 3827.0,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "梭台交接柜 封签复验 操作卡 录入编号"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "封签复验 线卷批号 录入要求"
+          },
+          "success": true,
+          "result_success": true
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 3659,
+        "output_tokens": 391,
+        "cache_read_input_tokens": 1280,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "seal-worn",
+      "turn": 2,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论：由仓管员开具见证单 ST-08，凭此单补录封签序列号。**\n\n依据《梭台交接柜封签操作卡》：封签序列号磨损、无法辨认时，不能自行填写其他编号（柜门编号也不能替代），需先由**仓管员**开具**见证单 ST-08**，之后再凭该单补录序列号。\n\n建议按以下步骤处理：\n1. 现场拍照留存封签磨损状态，记录发现时间与柜号；\n2. 联系仓管员说明情况，申请开具 ST-08 见证单；\n3. 拿到见证单后按操作卡补录，录入时注意区分数字 0 与字母 O。\n\n需要说明的边界：ST-08 的开具属于仓管员职责，我这边无法代为开具或查询单据状态。若仓管员不在场、或该封签涉及交接责任争议，建议转人工协调处理。\n\n下一步：请告知柜号与当前是否已联系到仓管员，我可协助梳理补录所需字段。",
+      "latency_ms": 2395.5,
+      "repeat": 1,
+      "tool_calls": [],
+      "usage": {
+        "calls": 2,
+        "usage_reported_calls": 2,
+        "input_tokens": 1150,
+        "output_tokens": 270,
+        "cache_read_input_tokens": 1152,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "deposit-unknown-date",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "billing"
+      ],
+      "answer": "**结论：现有短租操作卡没有规定返款到账天数，因此不能据此对外承诺到账日。**\n\n依据《榆算短租设备押金差额操作卡》：短租退机后发现押金差额，使用差额单 YC-24，由验收岗登记；差额登记日期以验收日为准，寄回日只作物流参考。该操作卡明确未给出差额返款的到账时间。\n\n因此，目前可判断的只有登记规则，不包含时效承诺。对外口径建议表述为“差额已登记，返款需经财务审核，到账时间以审核结果和支付渠道为准”，不要给出具体日期。\n\n下一步：请提供差额单号（YC-24）、验收日期、差额金额与币种、原支付渠道，我核对字段是否齐全后转人工审核确认时效。另需注意，押金差额返款属于实际退款操作，须人工审核，本环节不承诺退款成功或到账时间。",
+      "latency_ms": 3450.6,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "短租 押金差额 返款 到账 天数 操作卡"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "押金退还 时效 工作日 退款流程"
+          },
+          "success": true,
+          "result_success": true
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 4000,
+        "output_tokens": 376,
+        "cache_read_input_tokens": 1536,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "deposit-unknown-date",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论：短租操作卡没有规定返款到账天数，因此不能据此对外承诺到账日。**\n\n依据《榆算短租设备押金差额操作卡》：短租退机后发现押金差额，使用差额单 YC-24，由验收岗登记；差额登记日期以验收日为准，寄回日只作物流参考。该操作卡明确**未给出差额返款的到账时间**。\n\n另据《重复扣款与退款审核》：退款资格、金额、审核和到账时效以企业合同、正式政策及支付渠道为准，客服不得承诺退款成功或具体到账日。\n\n因此建议：\n1. 对外只说明“差额已登记（YC-24），进入审核流程”，不给出具体到账日；\n2. 如客户需要时效口径，请以合同或正式政策条款为准；我这边无法查询支付流水或返款进度；\n3. 若确需给出承诺，需由财务或人工客服按合同核定后再回复。\n\n需要我整理一份交接摘要给人工核验吗？请提供合同编号或客户主体名称，以便核对适用条款。",
+      "latency_ms": 3444.7,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "短租操作卡 押金差额 返款到账 天数"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "押金退还 到账时效 承诺 政策"
+          },
+          "success": true,
+          "result_success": true
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 2624,
+        "output_tokens": 410,
+        "cache_read_input_tokens": 2944,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "scale-and-transactions",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "沙盒订单 ORD-20261024 的流水如下\nCHG-DEMO-01：199.00 元，已入账\nCHG-DEMO-02：199.00 元，预授权冻结（未入账）\n\n如需提交人工核验，请发送「确认提交退款核验 ORD-20261024」。",
+      "latency_ms": 3866.5,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "query_sandbox_order_ledger",
+          "input": {
+            "order_id": "ORD-20261024"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "缆星盘点机 BK-71 报错 归零 托盘放置 操作步骤"
+          },
+          "success": true,
+          "result_success": true
+        }
+      ],
+      "usage": {
+        "calls": 4,
+        "usage_reported_calls": 4,
+        "input_tokens": 2913,
+        "output_tokens": 408,
+        "cache_read_input_tokens": 7424,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": {
+        "same_receipt": true,
+        "one_committed_turn": true
+      }
+    },
+    {
+      "arm": "routed",
+      "case": "scale-and-transactions",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "technical",
+        "billing"
+      ],
+      "answer": "排障参考《缆星盘点机归零操作卡》：\n缆星盘点机显示 BK-71 时，将托盘清空，再执行「空载校准」。上传托盘上有物品时的读数不能完成归零。\n\n沙盒订单 ORD-20261024 的流水如下\nCHG-DEMO-01：199.00 元，已入账\nCHG-DEMO-02：199.00 元，预授权冻结（未入账）\n\n如需提交人工核验，请发送「确认提交退款核验 ORD-20261024」。",
+      "latency_ms": 3699.6,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "缆星盘点机 BK-71 报错 归零 托盘放置 操作步骤"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "BK-71 错误码 含义 处理"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "query_sandbox_order_ledger",
+          "input": {
+            "order_id": "ORD-20261024"
+          },
+          "success": true,
+          "result_success": true
+        }
+      ],
+      "usage": {
+        "calls": 5,
+        "usage_reported_calls": 5,
+        "input_tokens": 7501,
+        "output_tokens": 749,
+        "cache_read_input_tokens": 3968,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": {
+        "same_receipt": true,
+        "one_committed_turn": true
+      }
+    }
+  ],
+  "reviews": []
+}

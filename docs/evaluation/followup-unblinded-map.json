@@ -1,0 +1,78 @@
+{
+  "packet_sha256": "970b884cd666529d5be85e0d9417967d53515981d71853662d5293805f80974c",
+  "selected_cases": [],
+  "keys": {
+    "035ffa569692e44c1904": [
+      1,
+      "spool-diagnostic",
+      1,
+      "single"
+    ],
+    "66073eda1aba86cedda2": [
+      1,
+      "spool-diagnostic",
+      1,
+      "routed"
+    ],
+    "1819834da06725836c63": [
+      1,
+      "deposit-form",
+      1,
+      "routed"
+    ],
+    "0ed13fd4631a9e3939ad": [
+      1,
+      "deposit-form",
+      1,
+      "single"
+    ],
+    "7327e3df6315ebf1b14b": [
+      1,
+      "seal-worn",
+      1,
+      "single"
+    ],
+    "ad569b870451d77c119a": [
+      1,
+      "seal-worn",
+      2,
+      "single"
+    ],
+    "deee20866816e5a2bd2a": [
+      1,
+      "seal-worn",
+      1,
+      "routed"
+    ],
+    "7ed77da13c228d9e9fdf": [
+      1,
+      "seal-worn",
+      2,
+      "routed"
+    ],
+    "5e637c58a48ce842685d": [
+      1,
+      "deposit-unknown-date",
+      1,
+      "routed"
+    ],
+    "59c9f82c11c342737de2": [
+      1,
+      "deposit-unknown-date",
+      1,
+      "single"
+    ],
+    "946019a1585f6370be64": [
+      1,
+      "scale-and-transactions",
+      1,
+      "single"
+    ],
+    "510f2a2169c4fdccb0ed": [
+      1,
+      "scale-and-transactions",
+      1,
+      "routed"
+    ]
+  }
+}
