@@ -313,7 +313,8 @@ async def test_conversation_migrates_legacy_keys_once_per_lease():
 
         async def tracked_eval(*args, **kwargs):
             nonlocal eval_calls
-            eval_calls += 1
+            if "RENAMENX" in args[0]:
+                eval_calls += 1
             return await original_eval(*args, **kwargs)
 
         memory._redis.eval = tracked_eval

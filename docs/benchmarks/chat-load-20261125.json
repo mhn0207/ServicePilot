@@ -1,0 +1,221 @@
+{
+  "raw_sha256": "356062fe67273938ef9827edad4b8a06870043eb881b72a1c0bbd8718107b9a6",
+  "commit": "d13163175e22e762a65e7bb31f6e1f85484a647e",
+  "model": "deepseek-flash",
+  "uvicorn_workers": 1,
+  "load_scope": "closed-loop Windows HTTP client via Docker Nginx; no retries client-side; unique conversations per live chat; trace checks after timing",
+  "latency_method": "nearest-rank; success latency and all responses both recorded",
+  "image_id": "sha256:d47b399cc564b089dd5c2c9f648deb8451b3ef0e7759677f5ad37042fd4ca106",
+  "suite_sha256": "5d2974107073575c49621ce183f45b1536fc05fdedef504a2750cca0db0b7963",
+  "demo_knowledge_sha256": "8ed1d7f144882346c97fc7708fd132fddb8ecb4156c5cb362b5d0c8bba3eb530",
+  "started_utc": "2026-11-25T08:33:35.181159+00:00",
+  "runs": [
+    {
+      "concurrency": 1,
+      "summary": {
+        "requests": 24,
+        "business_success": 24,
+        "http": {
+          "200": 24
+        },
+        "errors": {},
+        "wall_seconds": 103.961,
+        "successful_rps": 0.231,
+        "all_response_ms": {
+          "p50": 4348.82,
+          "p95": 6288.34,
+          "p99": 7805.94,
+          "max": 7805.94
+        },
+        "success_ms": {
+          "p50": 4348.82,
+          "p95": 6288.34,
+          "p99": 7805.94,
+          "max": 7805.94
+        },
+        "sdk_calls": 98,
+        "sdk_errors": 0,
+        "usage_reported_calls": 98,
+        "tokens": {
+          "input_tokens": 72736,
+          "output_tokens": 16827,
+          "cache_read_input_tokens": 332544,
+          "cache_creation_input_tokens": 0
+        },
+        "auto_passes": 24,
+        "route_matches": 24,
+        "facts_hit": 60,
+        "facts_total": 60,
+        "tools_hit": 36,
+        "tools_total": 36,
+        "by_case_ms": {
+          "login": {
+            "p50": 3636.62,
+            "p95": 7805.94,
+            "p99": 7805.94,
+            "max": 7805.94
+          },
+          "ledger": {
+            "p50": 2687.99,
+            "p95": 3564.45,
+            "p99": 3564.45,
+            "max": 3564.45
+          },
+          "login-and-ledger": {
+            "p50": 4806.32,
+            "p95": 5246.29,
+            "p99": 5246.29,
+            "max": 5246.29
+          },
+          "access-and-ledger": {
+            "p50": 4348.82,
+            "p95": 5596.24,
+            "p99": 5596.24,
+            "max": 5596.24
+          }
+        }
+      }
+    },
+    {
+      "concurrency": 4,
+      "summary": {
+        "requests": 24,
+        "business_success": 24,
+        "http": {
+          "200": 24
+        },
+        "errors": {},
+        "wall_seconds": 28.02,
+        "successful_rps": 0.857,
+        "all_response_ms": {
+          "p50": 4073.06,
+          "p95": 5291.98,
+          "p99": 5374.79,
+          "max": 5374.79
+        },
+        "success_ms": {
+          "p50": 4073.06,
+          "p95": 5291.98,
+          "p99": 5374.79,
+          "max": 5374.79
+        },
+        "sdk_calls": 90,
+        "sdk_errors": 0,
+        "usage_reported_calls": 90,
+        "tokens": {
+          "input_tokens": 72034,
+          "output_tokens": 16708,
+          "cache_read_input_tokens": 368000,
+          "cache_creation_input_tokens": 0
+        },
+        "auto_passes": 24,
+        "route_matches": 24,
+        "facts_hit": 60,
+        "facts_total": 60,
+        "tools_hit": 36,
+        "tools_total": 36,
+        "by_case_ms": {
+          "login": {
+            "p50": 3399.02,
+            "p95": 4918.47,
+            "p99": 4918.47,
+            "max": 4918.47
+          },
+          "ledger": {
+            "p50": 3241.6,
+            "p95": 3648.28,
+            "p99": 3648.28,
+            "max": 3648.28
+          },
+          "login-and-ledger": {
+            "p50": 4766.82,
+            "p95": 5374.79,
+            "p99": 5374.79,
+            "max": 5374.79
+          },
+          "access-and-ledger": {
+            "p50": 4513.72,
+            "p95": 5267.61,
+            "p99": 5267.61,
+            "max": 5267.61
+          }
+        }
+      }
+    },
+    {
+      "concurrency": 8,
+      "summary": {
+        "requests": 24,
+        "business_success": 24,
+        "http": {
+          "200": 24
+        },
+        "errors": {},
+        "wall_seconds": 15.977,
+        "successful_rps": 1.502,
+        "all_response_ms": {
+          "p50": 4404.73,
+          "p95": 5884.39,
+          "p99": 7296.02,
+          "max": 7296.02
+        },
+        "success_ms": {
+          "p50": 4404.73,
+          "p95": 5884.39,
+          "p99": 7296.02,
+          "max": 7296.02
+        },
+        "sdk_calls": 95,
+        "sdk_errors": 0,
+        "usage_reported_calls": 95,
+        "tokens": {
+          "input_tokens": 47411,
+          "output_tokens": 16595,
+          "cache_read_input_tokens": 429418,
+          "cache_creation_input_tokens": 0
+        },
+        "auto_passes": 24,
+        "route_matches": 24,
+        "facts_hit": 60,
+        "facts_total": 60,
+        "tools_hit": 36,
+        "tools_total": 36,
+        "by_case_ms": {
+          "login": {
+            "p50": 3720.04,
+            "p95": 7296.02,
+            "p99": 7296.02,
+            "max": 7296.02
+          },
+          "ledger": {
+            "p50": 3568.35,
+            "p95": 3970.51,
+            "p99": 3970.51,
+            "max": 3970.51
+          },
+          "login-and-ledger": {
+            "p50": 4875.28,
+            "p95": 5792.48,
+            "p99": 5792.48,
+            "max": 5792.48
+          },
+          "access-and-ledger": {
+            "p50": 5236.16,
+            "p95": 5884.39,
+            "p99": 5884.39,
+            "max": 5884.39
+          }
+        }
+      }
+    }
+  ],
+  "receipt_checks": {
+    "all_eight_ok": true,
+    "identical_receipts": true,
+    "one_turn": true,
+    "different_message_http": 409,
+    "other_user_cannot_read": true,
+    "separate_conversation_ok": true,
+    "sqlite_refund_reviews": 1
+  }
+}

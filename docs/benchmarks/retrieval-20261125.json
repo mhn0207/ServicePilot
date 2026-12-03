@@ -1,0 +1,239 @@
+{
+  "raw_sha256": "d63f22ab3cb833e653554c77a674307e44864429c9a7e332a3b559e480c348c8",
+  "commit": "d13163175e22e762a65e7bb31f6e1f85484a647e",
+  "suite_freeze": "f805a6742e397aeeb745d2c780b157626d0b66aa8eb0a3e29cac00cec3aa3eda",
+  "knowledge_sha256": "7bb055ff5ee03296e9b141a9bf9a71469096f16e2951e42ba9caed12fe44a539",
+  "dataset_sha256": "f2e1847fc6a24b59ed1604f1073ee3bcf458282ebee1f6e7aaf38ad7a4b9909e",
+  "code_sha256": {
+    "knowledge_base.py": "78cf61d6ed7bf51f53648f2ae2af016281acab22751917255a17caba30be933c",
+    "lexical_index.py": "a6362cf42dd239a6017ed4af9727145ab9d65f574f0eeb0bcb6a358d0802be14",
+    "retrieval_ranking.py": "355dc111281f087e1d6094235c1e8b32a5622bd28a4320df8b0b495946a8bb46"
+  },
+  "onnx_sha256": "4f148ba8ae9c2c7fbee4af2b132db8d06c6a6545b47fc83bbb98c3d22b8393e6",
+  "chroma_client_version": "0.5.23",
+  "chroma_server_version": "0.5.23",
+  "python": "3.12.3",
+  "top_k": 3,
+  "rounds": 3,
+  "query_count": 24,
+  "seed": 61125,
+  "scope": "direct KnowledgeBase.search including embedding and Chroma HTTP; no app cache or LLM",
+  "runs": [
+    {
+      "chunks": 120,
+      "concurrency": 1,
+      "path": "contains_scan",
+      "index_initial_build_ms": null,
+      "summary": {
+        "queries": 72,
+        "p50_ms": 63.886,
+        "p95_ms": 86.613,
+        "qps": 14.888,
+        "evidence_eligible": 69,
+        "hit_count": 63,
+        "mrr": 0.6956521739130435,
+        "evidence_groups_recalled": 93,
+        "evidence_groups_expected": 114,
+        "macro_evidence_recall": 0.8695652173913043
+      }
+    },
+    {
+      "chunks": 120,
+      "concurrency": 1,
+      "path": "revision_index",
+      "index_initial_build_ms": 48.506,
+      "summary": {
+        "queries": 72,
+        "p50_ms": 78.195,
+        "p95_ms": 101.187,
+        "qps": 12.325,
+        "evidence_eligible": 69,
+        "hit_count": 69,
+        "mrr": 0.7391304347826086,
+        "evidence_groups_recalled": 108,
+        "evidence_groups_expected": 114,
+        "macro_evidence_recall": 0.9565217391304348
+      }
+    },
+    {
+      "chunks": 120,
+      "concurrency": 4,
+      "path": "contains_scan",
+      "index_initial_build_ms": null,
+      "summary": {
+        "queries": 72,
+        "p50_ms": 181.141,
+        "p95_ms": 260.194,
+        "qps": 21.979,
+        "evidence_eligible": 69,
+        "hit_count": 63,
+        "mrr": 0.6956521739130435,
+        "evidence_groups_recalled": 93,
+        "evidence_groups_expected": 114,
+        "macro_evidence_recall": 0.8695652173913043
+      }
+    },
+    {
+      "chunks": 120,
+      "concurrency": 4,
+      "path": "revision_index",
+      "index_initial_build_ms": 48.506,
+      "summary": {
+        "queries": 72,
+        "p50_ms": 252.282,
+        "p95_ms": 332.996,
+        "qps": 15.817,
+        "evidence_eligible": 69,
+        "hit_count": 69,
+        "mrr": 0.7391304347826086,
+        "evidence_groups_recalled": 108,
+        "evidence_groups_expected": 114,
+        "macro_evidence_recall": 0.9565217391304348
+      }
+    },
+    {
+      "chunks": 1000,
+      "concurrency": 1,
+      "path": "contains_scan",
+      "index_initial_build_ms": null,
+      "summary": {
+        "queries": 72,
+        "p50_ms": 65.263,
+        "p95_ms": 163.112,
+        "qps": 13.166,
+        "evidence_eligible": 69,
+        "hit_count": 51,
+        "mrr": 0.7391304347826086,
+        "evidence_groups_recalled": 69,
+        "evidence_groups_expected": 114,
+        "macro_evidence_recall": 0.6739130434782609
+      }
+    },
+    {
+      "chunks": 1000,
+      "concurrency": 1,
+      "path": "revision_index",
+      "index_initial_build_ms": 280.715,
+      "summary": {
+        "queries": 72,
+        "p50_ms": 93.186,
+        "p95_ms": 136.255,
+        "qps": 10.156,
+        "evidence_eligible": 69,
+        "hit_count": 60,
+        "mrr": 0.6884057971014492,
+        "evidence_groups_recalled": 93,
+        "evidence_groups_expected": 114,
+        "macro_evidence_recall": 0.8260869565217391
+      }
+    },
+    {
+      "chunks": 1000,
+      "concurrency": 4,
+      "path": "contains_scan",
+      "index_initial_build_ms": null,
+      "summary": {
+        "queries": 72,
+        "p50_ms": 280.38,
+        "p95_ms": 568.832,
+        "qps": 12.571,
+        "evidence_eligible": 69,
+        "hit_count": 51,
+        "mrr": 0.7391304347826086,
+        "evidence_groups_recalled": 69,
+        "evidence_groups_expected": 114,
+        "macro_evidence_recall": 0.6739130434782609
+      }
+    },
+    {
+      "chunks": 1000,
+      "concurrency": 4,
+      "path": "revision_index",
+      "index_initial_build_ms": 280.715,
+      "summary": {
+        "queries": 72,
+        "p50_ms": 639.672,
+        "p95_ms": 809.075,
+        "qps": 6.653,
+        "evidence_eligible": 69,
+        "hit_count": 60,
+        "mrr": 0.6884057971014492,
+        "evidence_groups_recalled": 93,
+        "evidence_groups_expected": 114,
+        "macro_evidence_recall": 0.8260869565217391
+      }
+    },
+    {
+      "chunks": 5000,
+      "concurrency": 1,
+      "path": "contains_scan",
+      "index_initial_build_ms": null,
+      "summary": {
+        "queries": 72,
+        "p50_ms": 111.475,
+        "p95_ms": 220.748,
+        "qps": 6.727,
+        "evidence_eligible": 69,
+        "hit_count": 51,
+        "mrr": 0.6884057971014492,
+        "evidence_groups_recalled": 75,
+        "evidence_groups_expected": 114,
+        "macro_evidence_recall": 0.717391304347826
+      }
+    },
+    {
+      "chunks": 5000,
+      "concurrency": 1,
+      "path": "revision_index",
+      "index_initial_build_ms": 954.782,
+      "summary": {
+        "queries": 72,
+        "p50_ms": 98.611,
+        "p95_ms": 114.397,
+        "qps": 9.983,
+        "evidence_eligible": 69,
+        "hit_count": 66,
+        "mrr": 0.7971014492753623,
+        "evidence_groups_recalled": 105,
+        "evidence_groups_expected": 114,
+        "macro_evidence_recall": 0.9347826086956522
+      }
+    },
+    {
+      "chunks": 5000,
+      "concurrency": 4,
+      "path": "contains_scan",
+      "index_initial_build_ms": null,
+      "summary": {
+        "queries": 72,
+        "p50_ms": 308.838,
+        "p95_ms": 1133.863,
+        "qps": 7.929,
+        "evidence_eligible": 69,
+        "hit_count": 51,
+        "mrr": 0.6884057971014492,
+        "evidence_groups_recalled": 75,
+        "evidence_groups_expected": 114,
+        "macro_evidence_recall": 0.717391304347826
+      }
+    },
+    {
+      "chunks": 5000,
+      "concurrency": 4,
+      "path": "revision_index",
+      "index_initial_build_ms": 954.782,
+      "summary": {
+        "queries": 72,
+        "p50_ms": 457.32,
+        "p95_ms": 604.48,
+        "qps": 9.342,
+        "evidence_eligible": 69,
+        "hit_count": 66,
+        "mrr": 0.7971014492753623,
+        "evidence_groups_recalled": 105,
+        "evidence_groups_expected": 114,
+        "macro_evidence_recall": 0.9347826086956522
+      }
+    }
+  ]
+}

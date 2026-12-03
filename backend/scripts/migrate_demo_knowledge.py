@@ -54,6 +54,7 @@ def main():
 
     import chromadb
     from tooling.knowledge_base import KnowledgeBase
+    from tooling.knowledge_publications import PublicationJournal
     client = chromadb.PersistentClient(path=str(path), settings=chromadb.Settings(anonymized_telemetry=False))
     collection = client.get_collection("knowledge_base")
     rows = collection.get(include=["documents", "metadatas", "embeddings"])
@@ -74,7 +75,9 @@ def main():
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return
 
-    untouched = {c.name: fingerprint(c) for c in client.list_collections() if c.name != "knowledge_base"}
+    journal_name = f"{collection.name}_publications"
+    untouched = {c.name: fingerprint(c) for c in client.list_collections()
+                 if c.name not in {collection.name, journal_name}}
     retained_ids = set(rows["ids"]) - set(old_ids)
     before_retained = {identity: (document, metadata, rows["embeddings"][index].tolist())
                        for index, (identity, document, metadata) in enumerate(zip(
@@ -88,6 +91,8 @@ def main():
 
     kb = KnowledgeBase.__new__(KnowledgeBase)
     kb._collection = collection
+    kb._client = client
+    kb._journal = PublicationJournal(client.get_or_create_collection(journal_name, embedding_function=None))
     kb._write_lock = threading.RLock()
     # 先写入并确认新资料完整，再删除已确认的旧示例，模型下载失败不会删除旧资料。
     inserted = kb.add_documents(docs)
@@ -101,7 +106,8 @@ def main():
         collection.delete(ids=old_ids)
     assert collection.count() == len(retained_ids) + inserted
     assert not set(collection.get()["ids"]) & set(old_ids)
-    assert untouched == {c.name: fingerprint(c) for c in client.list_collections() if c.name != "knowledge_base"}
+    assert untouched == {c.name: fingerprint(c) for c in client.list_collections()
+                         if c.name not in {collection.name, journal_name}}
     if retained_ids:
         kept = collection.get(ids=sorted(retained_ids), include=["documents", "metadatas", "embeddings"])
         after_retained = {identity: (document, metadata, kept["embeddings"][index].tolist())

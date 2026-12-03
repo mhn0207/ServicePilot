@@ -8,6 +8,7 @@ import httpx
 import pytest
 import api.main as api
 from tooling.knowledge_base import KnowledgeBase
+from tests.knowledge_journal_fixture import journal_for
 
 
 class Collection:
@@ -29,6 +30,7 @@ def make_kb():
     kb = KnowledgeBase.__new__(KnowledgeBase)
     kb._write_lock = threading.RLock()
     kb._collection = Collection()
+    kb._journal = journal_for(kb._collection)
     kb.add_documents([{'document_id': 'A', 'title': '甲', 'content': '甲' * 1100},
                       {'document_id': 'B', 'title': '乙', 'content': '保留的乙文档'}])
     return kb
@@ -44,7 +46,7 @@ def test_list_details_order_and_delete_preserve_other_document():
     assert a['chunk_count'] == 3 and a['deletable'] and a['chunk_strategy'] == 'legacy'
     detail = kb.get_document(a['document_id'])
     assert [c['chunk_index'] for c in detail['chunks']] == [0, 1, 2]
-    assert all(a['version'] in c['chunk_id'] for c in detail['chunks'])
+    assert all(a['content_version'] in c['chunk_id'] for c in detail['chunks'])
     assert kb.delete_document(a['document_id'], a['version']) == 3
     assert kb.doc_count == 1 and kb.list_documents()['documents'][0]['title'] == '乙'
     with pytest.raises(LookupError): kb.get_document(a['document_id'])
@@ -101,6 +103,73 @@ def api_kb(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_upload_rejects_invalid_encoding_before_replacing_published_document(api_kb):
+    kb, _, _ = api_kb
+    headers = {'Authorization': 'Bearer ' + 'a' * 24}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=api.app), base_url='http://test') as client:
+        async def upload(data):
+            return await client.post('/knowledge/upload', headers=headers, files={'file': ('条款.txt', data)})
+        assert (await upload('首版条款'.encode('utf-8-sig'))).status_code == 200
+        response = await upload('新版退款期限'.encode('gbk'))
+        assert response.status_code == 400 and 'UTF-8' in response.text
+        doc, = [item for item in kb.list_documents()['documents'] if item['title'] == '条款']
+        assert kb.get_document(doc['document_id'])['chunks'][0]['content'] == '首版条款'
+
+
+@pytest.mark.asyncio
+async def test_invalid_last_document_does_not_publish_the_first(api_kb):
+    kb, _, _ = api_kb
+    a = next(d for d in kb.list_documents()['documents'] if d['title'] == '甲')
+    docs = [dict(document_id='A', title='甲', content='新的第一篇'), dict(title='无片段', content='。' * 501)]
+    headers = {'Authorization': 'Bearer ' + 'a' * 24}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=api.app), base_url='http://test') as client:
+        for path, body in [('/knowledge/add', dict(json={'documents': docs})),
+                           ('/knowledge/upload', dict(files={'file': ('batch.json', json.dumps(docs).encode())}))]:
+            assert (await client.post(path, headers=headers, **body)).status_code == 400
+            detail = (await client.get('/knowledge/documents/' + a['document_id'], headers=headers)).json()
+            assert detail['version'] == a['version'] and len(detail['chunks']) == 3
+
+
+@pytest.mark.asyncio
+async def test_old_preview_cannot_delete_renamed_document_with_identical_content(api_kb):
+    kb, _, _ = api_kb
+    old = next(d for d in kb.list_documents()['documents'] if d['title'] == '甲')
+    headers = {'Authorization': 'Bearer ' + 'a' * 24}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=api.app), base_url='http://test') as client:
+        assert (await client.post('/knowledge/add', headers=headers, json={'documents': [
+            dict(document_id='A', title='新标题', content='甲' * 1100)
+        ]})).status_code == 200
+        path = '/knowledge/documents/' + old['document_id']
+        assert (await client.delete(path, headers=headers, params={'expected_version': old['version']})).status_code == 409
+        fresh = (await client.get(path, headers=headers)).json()
+        assert fresh['title'] == '新标题' and fresh['content_version'] == old['content_version']
+        assert (await client.delete(path, headers=headers, params={'expected_version': fresh['version']})).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_replayed_delete_cannot_remove_an_identical_recreated_document(api_kb):
+    kb, _, _ = api_kb
+    old = next(d for d in kb.list_documents()['documents'] if d['title'] == '甲')
+    headers = {'Authorization': 'Bearer ' + 'a' * 24}
+    path = '/knowledge/documents/' + old['document_id']
+    old_chunks = kb.get_document(old['document_id'])['chunks']
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=api.app), base_url='http://test') as client:
+        async def delete(version):
+            return await client.delete(path, headers=headers, params={'expected_version': version})
+
+        assert (await delete(old['version'])).status_code == 200
+        assert (await delete(old['version'])).status_code == 200
+        assert (await client.post('/knowledge/add', headers=headers, json={'documents': [
+            dict(document_id='A', title='甲', content='甲' * 1100),
+        ]})).status_code == 200
+        assert (await delete(old['version'])).status_code == 409
+        fresh = (await client.get(path, headers=headers)).json()
+        assert fresh['version'] != old['version']
+        assert fresh['content_version'] == old['content_version'] and fresh['chunks'] == old_chunks
+        assert (await delete(fresh['version'])).status_code == 200
+
+
+@pytest.mark.asyncio
 async def test_markdown_upload_and_json_import_preserve_legacy_identity(api_kb):
     from evaluation.retrieval import build_snapshot
 
@@ -133,8 +202,9 @@ async def test_markdown_upload_and_json_import_preserve_legacy_identity(api_kb):
             assert detail['deletable']
             assert detail['chunks'] == [dict(chunk_index=0, chunk_id=chunk.chunk_id, content=chunk.content)]
         markdown = next(c for c in snapshot.chunks if c.content.startswith("[章节: "))
+        preview = next(d for d in imported if d['document_id'] == markdown.document_id)
         response = await client.delete('/knowledge/documents/' + markdown.document_id,
-                                       params={'expected_version': markdown.version}, headers=headers)
+                                       params={'expected_version': preview['version']}, headers=headers)
         assert response.status_code == 200 and response.json()['deleted_chunks'] == 1
         legacy = next(c for c in snapshot.chunks if c.content == text)
         assert kb.get_document(legacy.document_id)['chunks'][0]['chunk_id'] == legacy.chunk_id

@@ -5,14 +5,13 @@ import json
 import os
 from pathlib import Path
 
-from core.env import env_value
+from core.env import env_value, is_production
 
 
 def identity(authorization):
     raw = (env_value('SERVICEPILOT_API_TOKENS', '') or '').strip()
     if not raw:
-        env = env_value('SERVICEPILOT_ENV', 'development')
-        if env == 'production':
+        if is_production():
             raise ValueError('production 模式必须设置 SERVICEPILOT_API_TOKENS / ZHIYING_API_TOKENS')
         return None
     entries = json.loads(raw)

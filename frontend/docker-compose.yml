@@ -64,7 +64,7 @@ services:
     environment:
       PYTHON_API_URL: /api/zhiying
     ports:
-      - "${FRONTEND_PORT:-5174}:80"
+      - "127.0.0.1:${FRONTEND_PORT:-5174}:80"
     depends_on:
       zhiying-python:
         condition: service_started

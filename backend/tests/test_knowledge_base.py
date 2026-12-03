@@ -11,6 +11,7 @@ except ModuleNotFoundError:
 
 from tooling.knowledge_base import KnowledgeBase
 from tooling.knowledge_chunks import chunk_text, document_identity, evidence_id
+from tests.knowledge_journal_fixture import journal_for
 
 
 class FakeCollection:
@@ -23,9 +24,15 @@ class FakeCollection:
         for i, doc, meta in zip(kwargs['ids'], kwargs['documents'], kwargs['metadatas']):
             self.rows[i] = (doc, meta)
 
-    def get(self, where, include):
-        rows = [(i, d, m) for i, (d, m) in self.rows.items() if all(m.get(k) == v for k, v in where.items())]
-        return {'ids': [r[0] for r in rows], 'metadatas': [r[2] for r in rows]}
+    def update(self, ids, metadatas):
+        for sid, patch in zip(ids, metadatas):
+            self.rows[sid][1].update(patch)
+
+    def get(self, where=None, include=None, ids=None):
+        rows = [(i, d, m) for i, (d, m) in self.rows.items()
+                if (ids is None or i in ids) and all(m.get(k) == v for k, v in (where or {}).items())]
+        return {'ids': [r[0] for r in rows], 'metadatas': [r[2] for r in rows],
+                'documents': [r[1] for r in rows] if 'documents' in include else None}
 
     def delete(self, ids):
         for i in ids:
@@ -36,6 +43,7 @@ def make_kb():
     kb = KnowledgeBase.__new__(KnowledgeBase)
     kb._write_lock = threading.RLock()
     kb._collection = FakeCollection()
+    kb._journal = journal_for(kb._collection)
     return kb
 
 
@@ -85,14 +93,16 @@ def test_search_exposes_snapshot_identity_on_vector_and_lexical_paths():
     kb._collection.count = lambda: 2
     kb._collection.query = lambda **kw: {
         'documents': [[stored[0][0]]], 'metadatas': [[stored[0][1]]], 'distances': [[.1]]}
-    kb._collection.get = lambda **kw: {'documents': [stored[1][0]], 'metadatas': [stored[1][1]]}
+    original_get = kb._collection.get
+    kb._collection.get = lambda **kw: (original_get(**kw) if 'ids' in kw else
+                                       {'documents': [stored[1][0]], 'metadatas': [stored[1][1]]})
     snap = build_snapshot(docs)
     expected = {c.title: c.chunk_id for c in snap.chunks}
     rows = kb.search('重复扣款401', top_k=2)
     assert {r['title']: r['chunk_id'] for r in rows} == expected
-    # 旧数据缺少身份/版本时不伪造新证据 ID。
+    # A damaged versioned chunk cannot impersonate its immutable publication.
     stored[0][1].pop('version')
-    assert next(r for r in kb.search('重复扣款401', 2) if r['title'] == '认证')['chunk_id'] == ''
+    assert all(r['title'] != '认证' for r in kb.search('重复扣款401', 2))
 
 
 def test_snapshot_preserves_exact_imported_text_and_explicit_identity():

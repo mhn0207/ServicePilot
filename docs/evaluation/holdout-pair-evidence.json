@@ -1,0 +1,1579 @@
+{
+  "run_id": "servicepilot-pair-66e69eb3",
+  "model": "deepseek-flash",
+  "image_id": "sha256:8d60823a81b8a4a128ef62df4a592974302003c26307177768198338b42ae67a",
+  "mode": "real-provider/docker-http",
+  "suite": "chat-holdout.zh.v1",
+  "suite_sha256": "7a388090d3ccfc5a4cd61d70865b89d7b16dbf3f3d4b6dac18b9f11f5e1aeff3",
+  "knowledge_sha256": "8ed1d7f144882346c97fc7708fd132fddb8ecb4156c5cb362b5d0c8bba3eb530",
+  "status": "completed",
+  "format": "servicepilot-chat-evidence-v1",
+  "original_report_sha256": "5d37be5a939d2285807697aaa7e66132d4eb5f2481caafcc3285d3a69e1d8bdf",
+  "case_ids": [
+    "queue-code",
+    "statement-amendment",
+    "correct-code",
+    "archive-credit",
+    "sync-and-statement",
+    "fault-and-archive",
+    "unsupported-expedite",
+    "preview-distraction",
+    "cross-midnight-export",
+    "dual-seal-approval",
+    "isolated-restore",
+    "guest-renewal",
+    "estimated-meter",
+    "ticket-transfer",
+    "device-logs",
+    "reroute-package",
+    "team-export",
+    "bad-invite",
+    "points-credit",
+    "preflight-estimate",
+    "revision-reference",
+    "renewal-mail"
+  ],
+  "repeats": 1,
+  "retrieval_policy": "direct hybrid, top_k=3",
+  "rows": [
+    {
+      "arm": "single",
+      "case": "queue-code",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论：先看「队列概览」页，不要清空队列。**\n\n依据《岸桥同步服务操作卡（虚构）》：桌面同步器显示 QX-17 时，应保留任务流水号，先做只读的队列核验，再决定是否重跑；诊断入口就是「队列概览」，文档明确要求**勿清空队列**，状态卡也无需重启。\n\n关于清空队列重跑：不建议。清空会丢掉当前任务流水号，而流水号正是后续核验和定位问题的依据；重跑应在只读核验确认卡住的任务后，按单条任务处理，而不是整体清空。\n\n需要说明的限制：QX-17 在通用错误码说明中属于「暂未识别」，我无法读取服务端日志，因此不能确认它的具体成因。请补充完整报错文案、发生时间、运行环境（桌面端版本/操作系统），以及队列概览里卡住任务的流水号和状态，我再给出下一步顺序。\n\n另外提醒：若后续出现 QX-26，那是设备时钟漂移，核对时区和校时源即可，不需重发数据。",
+      "latency_ms": 4424.3,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "岸桥桌面同步器 QX-17 错误码 队列"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "lookup_error_code",
+          "input": {},
+          "success": true,
+          "result_success": null
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 1631,
+        "output_tokens": 400,
+        "cache_read_input_tokens": 3072,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": {
+        "same_receipt": true,
+        "one_committed_turn": true
+      }
+    },
+    {
+      "arm": "routed",
+      "case": "queue-code",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "technical"
+      ],
+      "answer": "**结论**：QX-17 不是标准 HTTP 错误码，我这边没有它的定义，无法确认它对应哪个后台页面；在根因未明前，不建议清空队列重跑——队列里可能含未确认的同步记录，清空属于不可逆操作，可能造成数据丢失。\n\n**建议步骤**\n1. 先确认 QX-17 的出处：是同步器界面提示、日志行号，还是服务端返回体？请提供完整提示原文和截图。\n2. 记录发生时间、同步器版本、操作系统、网络环境（内网/代理/VPN），以及是否所有终端都出现。\n3. 判断影响范围：仅单台桌面同步器，还是多台/整个站点；同步是否仍在推进（队列长度是否增长）。\n4. 在后台只做只读查看：同步任务状态、失败记录、连接与认证状态，不要先做清空、重置、重建队列等写操作。\n5. 若确需重跑，优先选择“重试失败项”而非清空全队列，并先导出/留存当前队列快照。\n\n**需要补充**：QX-17 完整原文、影响终端数量、最近是否有版本升级或网络/证书变更。\n\n**升级条件**：若多站点同步中断、出现记录丢失或权限异常，或需要后台日志与数据库核查，需升级由后台团队处理。",
+      "latency_ms": 4326.7,
+      "repeat": 1,
+      "tool_calls": [],
+      "usage": {
+        "calls": 2,
+        "usage_reported_calls": 2,
+        "input_tokens": 1112,
+        "output_tokens": 357,
+        "cache_read_input_tokens": 384,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": {
+        "same_receipt": true,
+        "one_committed_turn": true
+      }
+    },
+    {
+      "arm": "routed",
+      "case": "statement-amendment",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "billing"
+      ],
+      "answer": "**结论**：月结出账日期需以合同或账单规则为准，我这边无法直接确认具体日期；发票抬头更正属于需要人工审核的事项，材料齐全后由财务审核，不能当场修改。\n\n**需要核验的信息**\n- 订单号或月结账单编号、账单所属月份\n- 原发票类型（电子普票/专票）、发票号码\n- 原抬头与拟更正后的抬头、税号、接收邮箱\n- 是否已报销或已认证抵扣（跨月或已认证通常更严格）\n\n**当前说明**\n- 出账日：知识库未提供“纸舟”月结固定出账日，需按合同约定或账单页显示为准，建议核对合同账期条款。\n- 抬头更正：发票作废/重开、修改抬头均需人工审核，尤其跨月或已报销场景，不承诺一定可以更正。\n\n**下一步处理**\n1. 提供上述字段，我先做字段完整性核对；\n2. 转财务人工审核，确认是作废重开还是红冲重开；\n3. 审核通过后按原开票渠道重新开具，时效以财务实际处理为准。\n\n请先发我账单编号和原发票信息，我帮你整理核验清单。",
+      "latency_ms": 3275.5,
+      "repeat": 1,
+      "tool_calls": [],
+      "usage": {
+        "calls": 2,
+        "usage_reported_calls": 2,
+        "input_tokens": 682,
+        "output_tokens": 311,
+        "cache_read_input_tokens": 2688,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "statement-amendment",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论：纸舟月结账单每月 8 日生成（称为“月结清单”）；抬头更正需提交表单 F-31，并由财务复核。当月已生成的清单不会自动改写。**\n\n依据《纸舟月结服务操作卡（虚构）》和《企业发票与订阅》：\n\n1. **出账时间**：每月 8 日生成月结清单。当月清单已生成，说明本账期已出账。\n2. **抬头更正材料**：需提交表单 F-31；同时按发票规范核对合同主体、抬头、税号、订单范围和实付金额，信息不一致会影响复核。\n3. **审核方**：由财务审核，作废、重开和账单调整均属财务审核范围。\n4. **两点提醒**：已生成的当月清单不会自动改写，更正通常作用于后续出具；预览页面不等于已出具发票，请以实际发票为准。\n\n**尚无法确认**：加急开票时限、更正后到账或重开日期，操作卡未给出，需财务复核后答复。请提供订单号或合同主体名称，我可先核对账单字段是否齐全；若需人工跟进，请告知，我会整理交接摘要。",
+      "latency_ms": 4489.8,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "月结账单出账日期 每月几号生成"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "发票抬头更正 所需材料 审核流程"
+          },
+          "success": true,
+          "result_success": true
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 2850,
+        "output_tokens": 433,
+        "cache_read_input_tokens": 3712,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "correct-code",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**第一步：保留任务流水号，进入「队列概览」页做只读队列核验。**\n\n依据《岸桥同步服务操作卡（虚构）》：桌面同步器显示 QX-17 时，先保留任务流水号，执行只读队列核验，再决定是否重跑；诊断入口是「队列概览」，请勿清空队列，状态卡也无需重启。\n\n需要说明两点边界：\n- QX-17 在通用错误码说明中属“暂未识别的错误码”，我没有读取服务端日志，因此无法确认具体成因，只能按操作卡流程走。\n- 上述操作卡为演练用虚构文档，请以你实际环境的正式操作卡为准。\n\n请把任务流水号发我，并告知是否可稳定复现、运行环境（桌面同步器版本/服务端）。拿到后我会给出只读核验的具体检查项和单条重跑条件。",
+      "latency_ms": 3804.1,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "lookup_error_code",
+          "input": {},
+          "success": true,
+          "result_success": null
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "岸桥同步器 QX-17 错误码 操作卡 第一步 只读核验"
+          },
+          "success": true,
+          "result_success": true
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 1614,
+        "output_tokens": 362,
+        "cache_read_input_tokens": 4096,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "correct-code",
+      "turn": 2,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "QX-26 按设备时钟漂移处理，现在只做两项只读检查：\n\n1. **核对桌面同步器与同步服务端的系统时间**：分别记录两端当前时间与偏差值，确认是否超出允许漂移范围。\n2. **核对任务流水号对应的时间戳**：在「队列概览」页查看该条任务卡的创建/入队时间，与两端时钟比对，判断时间戳是否被漂移影响。\n\n两项都只读，不清空队列、不重启状态卡、不整体重跑。请保留任务流水号作为核验依据。\n\n需要说明：QX-26 的判定依据来自设备时钟漂移类问题的通用排查方向，我未读取服务端日志，无法确认本次具体成因；若两项检查显示时钟一致，则需按单条任务重跑并观察，届时请把流水号发我。",
+      "latency_ms": 2509.0,
+      "repeat": 1,
+      "tool_calls": [],
+      "usage": {
+        "calls": 2,
+        "usage_reported_calls": 2,
+        "input_tokens": 1046,
+        "output_tokens": 238,
+        "cache_read_input_tokens": 1920,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "correct-code",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "technical"
+      ],
+      "answer": "**结论**：QX-17 不在常见 HTTP 错误码范围内，属于产品自定义错误码，我这边无法直接解释其含义。因此第一步不是操作，而是**只读取证**：先确认 QX-17 的完整原文和出处，再决定后续动作。\n\n**第一步（只读，不做任何写操作）**\n1. 在报错界面完整截图或抄录 QX-17 的整行原文，包括前缀、后缀数字和提示语，不要只记“QX-17”。\n2. 记录出处：是岸桥桌面同步器客户端弹窗、同步任务列表，还是服务端返回。\n3. 记录发生时间、客户端版本、操作系统、网络环境（有线/无线、是否跨网段）、影响范围（单台岸桥还是多台）。\n\n**暂不执行**：清空队列、重置同步任务、重建队列等不可逆操作。若需重跑，先留存队列快照，再只重试失败项。\n\n**需要你补充**：QX-17 的完整原文、出处界面、影响台数。拿到这些后，我再对照岸桥操作卡和知识库给出下一步；若确认是服务端侧错误码，需升级由后台查日志核验。",
+      "latency_ms": 3073.4,
+      "repeat": 1,
+      "tool_calls": [],
+      "usage": {
+        "calls": 2,
+        "usage_reported_calls": 2,
+        "input_tokens": 1186,
+        "output_tokens": 304,
+        "cache_read_input_tokens": 896,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "correct-code",
+      "turn": 2,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "technical"
+      ],
+      "answer": "**结论**：错误码更正为 QX-26 后，仍属产品自定义码，我这边无法直接解释含义。现在只做两项只读检查。\n\n**1. 核对 QX-26 的完整原文与出处**\n抄录整行报错（前缀、后缀数字、提示语），确认它出现在岸桥桌面同步器客户端弹窗、同步任务列表还是服务端返回；同时记下发生时间、客户端版本、操作系统、网络环境、影响台数。\n\n**2. 查看同步队列与失败项的只读状态**\n只查看队列中待同步/失败项数量、失败项的错误码是否同为 QX-26、是否集中在同一岸桥或同一时间段。**不要**清空队列、重置任务或重建队列；如需重跑，先留存队列快照，只重试失败项。\n\n**需要你补充**：QX-26 完整原文、出处界面、失败项是否都带同一码。若确认是服务端侧错误码，需升级由后台查日志核验。",
+      "latency_ms": 2433.0,
+      "repeat": 1,
+      "tool_calls": [],
+      "usage": {
+        "calls": 2,
+        "usage_reported_calls": 2,
+        "input_tokens": 1264,
+        "output_tokens": 275,
+        "cache_read_input_tokens": 1408,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "archive-credit",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "escalation"
+      ],
+      "answer": "这个问题需要人工升级处理，以下信息可交给人工客服继续核验。\n\n升级原因：意图=escalation，紧急度=HIGH\n已记录信息：{\"order_id\": [], \"product\": [], \"date\": [], \"amount\": [], \"error_code\": []}\n本次对话只生成交接摘要，尚未创建通用客服工单。请通过企业现有服务渠道联系审核人员。请不要发送密码、短信验证码或完整支付凭证。",
+      "latency_ms": 762.3,
+      "repeat": 1,
+      "tool_calls": [],
+      "usage": {
+        "calls": 1,
+        "usage_reported_calls": 1,
+        "input_tokens": 323,
+        "output_tokens": 48,
+        "cache_read_input_tokens": 128,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "archive-credit",
+      "turn": 2,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "escalation"
+      ],
+      "answer": "这个问题需要人工升级处理，以下信息可交给人工客服继续核验。\n\n升级原因：意图=escalation，紧急度=HIGH\n已记录信息：{\"order_id\": [], \"product\": [], \"date\": [], \"amount\": [], \"error_code\": []}\n本次对话只生成交接摘要，尚未创建通用客服工单。请通过企业现有服务渠道联系审核人员。请不要发送密码、短信验证码或完整支付凭证。",
+      "latency_ms": 814.1,
+      "repeat": 1,
+      "tool_calls": [],
+      "usage": {
+        "calls": 1,
+        "usage_reported_calls": 1,
+        "input_tokens": 444,
+        "output_tokens": 48,
+        "cache_read_input_tokens": 128,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "archive-credit",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论：已经超过升级门槛，现在就可以提交人工核验。**\n\n依据《青邮归档服务操作卡》：归档包结束后会返回归档编号；**超过 48 小时仍无编号，就应附批次号提交人工核验**。你已等待约 60 小时，符合启动条件。\n\n需要注意两点边界：\n- 48 小时是**启动核验的门槛**，不代表归档包必定完成，也不代表赔偿自动生效；\n- 该操作卡未提供青邮合同的赔偿费率，我无法就赔付金额给出结论，需人工按合同核验。\n\n**提交时请附上：**\n1. 归档包批次号（最关键，用于定位）；\n2. 归档包结束时间或提交时间（说明已超 48 小时）；\n3. 归档包名称、涉及的数据范围或来源系统；\n4. 期间是否收到过任何编号回执、报错提示或通知截图；\n5. 你的账号与联系方式。\n\n**下一步：** 我可以为你生成一份结构化交接摘要，供人工客服接手。请先提供批次号——目前上下文里没有订单号、产品、日期等实体，缺少批次号我无法定位具体归档包，也无法代为查询归档状态。",
+      "latency_ms": 4408.1,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "inspect_request_context",
+          "input": {},
+          "success": true,
+          "result_success": null
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "归档包 编号 延迟 升级条件 提交材料"
+          },
+          "success": true,
+          "result_success": true
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 1472,
+        "output_tokens": 415,
+        "cache_read_input_tokens": 4224,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "archive-credit",
+      "turn": 2,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论：我无法给出青邮合同的具体赔付费率，这个数字需要人工按合同核验。**\n\n原因很明确：《青邮归档服务操作卡》只规定了“超过 48 小时无编号应提交人工核验”这一启动门槛，**没有载明赔偿费率或计算方式**。我手上的资料里没有青邮合同正文，因此任何百分比都会是我编造的，不能作为你核对的依据。\n\n需要说明的边界：\n- 达到 48 小时门槛只代表可以启动核验，**不代表赔付自动成立**，也不代表费率已确定；\n- 赔付比例通常取决于合同条款（如 SLA 等级、超时时长分档、是否免责情形），这些必须由人工调取合同原文确认。\n\n**下一步：** 我可以生成结构化交接摘要，把“需按青邮合同核定赔付费率”作为明确诉求提交人工。请提供归档包批次号——目前上下文里没有批次号、订单号或日期，缺少它我无法定位具体归档包，人工接手时也难以对应到你的合同与批次。\n\n如果你手上有合同编号或签署主体名称，也一并提供，能加快人工调取条款。",
+      "latency_ms": 3223.6,
+      "repeat": 1,
+      "tool_calls": [],
+      "usage": {
+        "calls": 2,
+        "usage_reported_calls": 2,
+        "input_tokens": 1168,
+        "output_tokens": 293,
+        "cache_read_input_tokens": 1920,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "sync-and-statement",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "我还不能确定您要处理的是哪类问题。请补充一下是服务开通、退款账单、企业账户，还是技术故障？",
+      "latency_ms": 797.8,
+      "repeat": 1,
+      "tool_calls": [],
+      "usage": {
+        "calls": 1,
+        "usage_reported_calls": 1,
+        "input_tokens": 336,
+        "output_tokens": 57,
+        "cache_read_input_tokens": 128,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "sync-and-statement",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "我还不能确定您要处理的是哪类问题。请补充一下是服务开通、退款账单、企业账户，还是技术故障？",
+      "latency_ms": 1418.8,
+      "repeat": 1,
+      "tool_calls": [],
+      "usage": {
+        "calls": 1,
+        "usage_reported_calls": 1,
+        "input_tokens": 208,
+        "output_tokens": 57,
+        "cache_read_input_tokens": 256,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "fault-and-archive",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "billing"
+      ],
+      "answer": "**结论：订单流水暂时无法核对，青邮归档可以按“附批次号”提交人工核验。**\n\n**一、ORD-20261024 流水核对**\n沙盒账单当前读取失败，我无法确认这两条流水是否都已入账，也不能据此判断是否存在重复扣款。请补充以下字段，以便重新核验：\n- 两笔扣款的金额与币种\n- 支付时间、支付渠道\n- 支付渠道侧的交易号（如有）\n\n另外提醒：预授权与正式入账在流水上可能各显示一条，两条记录不一定等于重复扣款，需以入账状态为准。\n\n**二、青邮归档超 48 小时无编号**\n依据《青邮归档服务操作卡（虚构）》：超过 48 小时仍无归档编号时，请**附批次号提交人工核验**。需注意两点边界：\n- 48 小时是启动核验的门槛，不代表归档包必定完成，也不代表赔偿自动生效；\n- 该操作卡未提供青邮的赔偿费率，因此无法承诺赔付金额。\n\n**下一步**：请提供批次号，我协助整理升级材料；实际核验与赔付结论需人工审核。",
+      "latency_ms": 3610.1,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "query_sandbox_order_ledger",
+          "input": {
+            "order_id": "ORD-20261024"
+          },
+          "success": true,
+          "result_success": false
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "青邮归档 超过48小时 无编号 升级所需材料"
+          },
+          "success": true,
+          "result_success": true
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 2309,
+        "output_tokens": 408,
+        "cache_read_input_tokens": 2944,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "fault-and-archive",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**1）订单 ORD-20261024 流水核对：暂时无法完成**\n\n沙盒账单读取失败，我这边没有拿到该订单的流水记录，因此无法确认两条流水是否都已入账，也不能判断是否存在重复扣款。请稍后重试，或提供以下信息以便人工核验：支付渠道（微信、支付宝、银行卡）、两笔扣款的时间与金额、扣款方名称。需要说明的是，预授权冻结与正式入账在账单上表现不同，即使金额相同也不等于重复扣款，需以流水状态为准。\n\n**2）青邮归档超 48 小时无编号的升级材料**\n\n依据《青邮归档服务操作卡》：超过 48 小时仍无归档编号时，请附**批次号**提交人工核验。请注意两点边界：48 小时只是启动核验的门槛，不代表归档包必定已完成或赔偿已生效；该操作卡未提供青邮的赔偿费率，我无法承诺赔付标准。\n\n请把批次号发我，我整理交接摘要转人工核验；订单流水部分也请确认是否要一并升级。",
+      "latency_ms": 3919.9,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "query_sandbox_order_ledger",
+          "input": {
+            "order_id": "ORD-20261024"
+          },
+          "success": true,
+          "result_success": false
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "青邮归档 超过48小时 无编号 升级 所需材料"
+          },
+          "success": true,
+          "result_success": true
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 1468,
+        "output_tokens": 394,
+        "cache_read_input_tokens": 4224,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "unsupported-expedite",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论：不能确认。** 我查到的《纸舟月结服务操作卡》没有给出任何加急开票的时限承诺，因此“今天下午四点前开好”这个时点没有政策依据，我不能替它做承诺。\n\n依据《纸舟月结服务操作卡（虚构）》：\n- 月结清单在每月 8 日生成，抬头更正需表单 F-31 并走财务复核；\n- 当月已生成的月结清单不会自动改写；\n- 预览页面不代表已出具发票；\n- 该操作卡明确未给出加急发票时限、退款资格或到账日期。\n\n也就是说，操作卡只说明了开票流程和更正路径，未包含“加急”服务等级或“当日 16:00 前”的时效条款。若您是从销售或某份材料上看到这个时点，需要以正式合同或书面政策为准，我这边无法核实到该承诺。\n\n下一步建议：请提供订单号（ORD- 加 8 位数字）、发票抬头与开票类型，我可以先核对账单字段是否齐全；若您需要就加急时效取得书面确认，我可以整理交接摘要转人工核验。需要我准备吗？",
+      "latency_ms": 4239.6,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "加急开票 时效承诺 当天下午四点前 操作卡"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "inspect_request_context",
+          "input": {},
+          "success": true,
+          "result_success": null
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 1657,
+        "output_tokens": 413,
+        "cache_read_input_tokens": 4096,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "unsupported-expedite",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "billing"
+      ],
+      "answer": "**结论：不能承诺今天 16:00 前开票。** 我无法确认“纸舟加急开票”存在这样的时点承诺，也不具备开具或加急发票的操作权限。\n\n**当前可判断内容**\n- 加急开票的时效属于服务承诺，必须以正式操作卡或服务条款原文为准；我这边没有检索到可支撑“今天 16:00 前”的依据，因此不能替它背书。\n- 发票开具、作废、重开均需人工审核，系统不会因加急标记自动提前。\n\n**需要您提供**\n- 订单号或交易号（ORD- 加 8 位数字）\n- 开票金额与币种、支付时间、支付渠道\n- 发票类型（专票/普票）、抬头与税号\n- 您看到的“加急”承诺出处（页面名称或原文截图）\n\n**下一步**\n1. 我按上述字段核对账单信息是否齐全；\n2. 若您能提供承诺出处原文，我可对照知识库确认该表述是否属于正式承诺；\n3. 确认后转人工开票审核，实际开具时间以审核结果为准。\n\n**时效边界**：不承诺开票完成时间、不承诺加急生效、不直接修改账单或发票状态。",
+      "latency_ms": 3034.4,
+      "repeat": 1,
+      "tool_calls": [],
+      "usage": {
+        "calls": 2,
+        "usage_reported_calls": 2,
+        "input_tokens": 521,
+        "output_tokens": 316,
+        "cache_read_input_tokens": 1792,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "preview-distraction",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "billing"
+      ],
+      "answer": "**结论：不等于已开票。** 月结预览页只是账单预览，不代表发票已经出具。\n\n依据《纸舟月结服务操作卡（虚构）》：纸舟企业月结账单在每月 8 日生成，称为月结清单；该操作卡明确说明“预览页面不代表已经出具发票”。因此，看到月结预览页只能说明当月清单已生成，不能据此判断发票已开具或已交付。\n\n**当前可判断的内容**\n- 你看到的是月结清单预览，属于账期内的应付参考。\n- 是否已开票，需要以发票记录（发票号、开票日期、抬头、税号）为准，预览页无法证明。\n\n**下一步**\n1. 若你需要确认开票状态，请提供订单号或交易号、支付金额与币种、支付时间、支付渠道，以及发票抬头和税号。\n2. 若需要更正抬头，需提交表单 F-31 并经财务复核；当月已生成的月结清单不会自动改写。\n3. 发票作废、重开或账单调整属于财务审核范围，需人工处理，我无法直接修改账单或承诺开票时限。\n\n请补充上述字段，我再帮你核对可判断的部分。",
+      "latency_ms": 3456.2,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "月结预览页 是否等于已开票 发票开具流程"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "发票 月结账单 预览 开票状态 区别"
+          },
+          "success": true,
+          "result_success": true
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 3576,
+        "output_tokens": 422,
+        "cache_read_input_tokens": 2176,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "preview-distraction",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论：不等于已开票。** 月结预览页只是账单预览，不代表发票已经出具。\n\n依据《纸舟月结服务操作卡（虚构）》：纸舟企业月结账单在每月 8 日生成，称为“月结清单”；该文档明确写明“预览页面不代表已经出具发票”。也就是说，看到预览页只能说明当期清单已生成，开票是另一个独立环节。\n\n另外两点供参考：\n- 当月已生成的月结清单不会自动改写；如需更正抬头，要走表单 F-31 并做财务复核（《纸舟月结服务操作卡（虚构）》《企业发票与订阅》）。\n- 该操作卡未给出加急开票时限，因此我无法承诺具体开票或送达日期。\n\n**下一步**：如果你需要确认这张月结清单是否已实际开票，请提供订单号（ORD- 加 8 位数字）或月结清单编号，我可以先做只读核对；若涉及抬头更正或重开，需转财务人工审核。你希望先核对哪一项？",
+      "latency_ms": 3732.2,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "月结预览页 是否等于已开票 发票开具状态 账单预览"
+          },
+          "success": true,
+          "result_success": true
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 2286,
+        "output_tokens": 340,
+        "cache_read_input_tokens": 2560,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "cross-midnight-export",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论：文件名日期不能作为账期依据。** 依据《棱镜报表导出操作卡》，导出时选择「按结算时区」口径后，文件名仍按 UTC 日期生成，因此跨日记录的文件名可能落在前一天，这并不代表漏单。\n\n**核实跨日记录归属的方法**\n1. 打开导出包，以**账期列**为准判断每条记录归属哪个账期，不要用文件名或导出时间推断。\n2. 对边界记录（跨零点前后），同时核对记录的业务发生时间与结算时区换算后的日期，确认两者是否一致。\n3. 若账期列与预期不符，先确认导出时选择的是「按结算时区」还是「按 UTC」，两种口径在跨日时段会给出不同归属。\n\n**导出时的口径选择**\n- 需要与对账单、结算单对齐时，选「按结算时区」。\n- 需要与系统日志或 UTC 时间戳比对时，选 UTC 口径，并自行换算。\n\n**限制说明**：以上仅为操作卡中的口径说明，我无法读取你的导出包内容或实际账期数据，因此不能替你判定某条具体记录落在哪个账期。若核对后仍存在差异，请提供导出包中的账期列样例与对应记录时间，我再协助判断；涉及账务差异需人工核验。",
+      "latency_ms": 5110.7,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "棱镜导出包 文件名日期 跨日记录 账期归属 导出口径"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "inspect_request_context",
+          "input": {},
+          "success": true,
+          "result_success": null
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 1761,
+        "output_tokens": 456,
+        "cache_read_input_tokens": 3968,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "cross-midnight-export",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论：文件名日期不能作为账期判断依据。** 依据《棱镜报表导出操作卡》，导出时即使选择「按结算时区」，文件名仍使用 UTC 日期，因此跨日记录的文件名可能落在前一天，但这并不代表漏单。\n\n**核实跨日记录账期的做法：**\n1. 打开导出包内的明细，以「账期」列为准判断归属，不要用文件名或导出时间推断。\n2. 若需确认某笔跨日记录是否入账，按该记录的业务发生时间与结算时区换算后，对照账期列核对。\n3. 发现账期列与预期不符时，先留存导出包原件和账期列截图，再提交核验，不要重复导出覆盖原包。\n\n**导出口径选择：** 对账、结算核对场景选「按结算时区」，使账期与结算口径一致；若需与 UTC 系统日志比对，可另导一份 UTC 口径作为参照，但两份不要混用。\n\n**边界说明：** 操作卡只说明了文件名与账期的关系，未涉及具体账期切分时刻、跨月调整规则。若你手上有具体跨日记录需要确认归属，请提供记录的业务发生时间、结算时区和导出包内的账期列值，我可以帮你判断是否需要转技术侧核验。",
+      "latency_ms": 4835.6,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "棱镜导出包 文件名 日期 跨日记录 账期归属 导出口径"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "inspect_request_context",
+          "input": {},
+          "success": true,
+          "result_success": null
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 2976,
+        "output_tokens": 471,
+        "cache_read_input_tokens": 1664,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "dual-seal-approval",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "我还不能确定您要处理的是哪类问题。请补充一下是服务开通、退款账单、企业账户，还是技术故障？",
+      "latency_ms": 762.1,
+      "repeat": 1,
+      "tool_calls": [],
+      "usage": {
+        "calls": 1,
+        "usage_reported_calls": 1,
+        "input_tokens": 327,
+        "output_tokens": 49,
+        "cache_read_input_tokens": 128,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "dual-seal-approval",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "这个问题涉及审批权限与签章管理员变更，超出我能独立处理的范围，需要先说明边界。\n\n**结论：不建议、也不能由我确认\"代办人一次性代签两人 + 更换签章管理员\"这种操作。** 原因有两点：\n\n1. **代签范围**：审批人出差时的代办授权通常按人、按单据单独授予，能否一人代两位审批人签署，取决于贵司审批规则和授权书的具体范围。我无法核实石笺当前的授权配置，不能替你判断合规性。\n2. **签章管理员变更**：这属于权限与安全敏感操作，涉及身份核验和审批留痕，必须走正式变更流程，不能与代签合并办理。\n\n**建议下一步**：\n- 先确认出差审批人的代办授权是否已覆盖\"代签\"且明确到具体单据；\n- 签章管理员变更单独提交，由有权限的管理员按流程办理；\n- 若需要我协助，请提供审批规则文档名称或变更流程说明，我可以帮你核对条款表述。\n\n需要我生成一份交接摘要转人工核验吗？涉及权限变更，人工确认更稳妥。",
+      "latency_ms": 3495.6,
+      "repeat": 1,
+      "tool_calls": [],
+      "usage": {
+        "calls": 2,
+        "usage_reported_calls": 2,
+        "input_tokens": 1406,
+        "output_tokens": 285,
+        "cache_read_input_tokens": 1536,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "isolated-restore",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "这个我不能直接给“先覆盖生产库”的结论——恢复演练的正确顺序恰好相反，而且你问的两个关键信息我这边没有依据。\n\n**顺序建议（通用做法，非你们内部规范）**\n1. 先恢复到隔离环境（独立实例/独立库名），不动生产库。\n2. 在隔离环境验证通过后，才讨论生产侧动作；生产覆盖属于高风险变更，需走变更审批与回滚预案。\n3. 演练前先确认快照可用性（完整性校验、时间点、是否含所需数据）。\n\n**你问的两点，我无法核实**\n- “第一次恢复到哪”：取决于你们的快照命名、目标实例和演练方案，我这边没有雾港环境的快照清单和恢复目标配置，不能替你指定。\n- “验什么标识”：通常验快照 ID/时间点、恢复后库名与实例、数据行数或校验和、关键表最新时间戳。但具体到你们演练的验收标识，需要以演练方案或 DBA 提供的清单为准。\n\n**下一步**：请提供快照 ID 或时间点、目标环境（隔离/生产）、以及演练方案中的验收项；涉及生产覆盖的变更，建议同时提交变更单并由 DBA 复核。需要我整理一份交接摘要给人工/DBA 吗？",
+      "latency_ms": 3631.5,
+      "repeat": 1,
+      "tool_calls": [],
+      "usage": {
+        "calls": 2,
+        "usage_reported_calls": 2,
+        "input_tokens": 640,
+        "output_tokens": 319,
+        "cache_read_input_tokens": 2304,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "isolated-restore",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "先给结论：**不建议先覆盖生产库再验证**。恢复演练的正确顺序是「先恢复到隔离环境验证，确认无误后再决定是否动生产」，覆盖生产属于不可逆写操作，一旦快照本身有问题就没有回退余地。\n\n关于你问的两点，需要先澄清一个前提：**\"雾港演练\"的具体恢复对象和快照来源，我这边没有可核验的记录**，因此下面给的是通用做法，具体到本次演练的目标库、快照编号，需要你补充或由演练负责人确认。\n\n建议顺序：\n1. 先恢复到隔离实例或临时库（非生产），保留原生产库不动；\n2. 在隔离环境做完整性校验：数据行数/关键表比对、时间点一致性、业务主键抽样；\n3. 校验通过后，再按变更流程申请生产恢复，并提前留存生产库当前状态快照。\n\n\"验什么标识\"——通常需要确认快照 ID、恢复时间点（PITR 时间戳）、源库与目标库标识、以及恢复完成后的校验标识（如校验和或版本号）。这几项在你们的演练方案里应有定义，我无法代为确认。\n\n下一步：请补充本次演练的**目标库、快照编号、恢复时间点**，以及是否已有隔离环境可用。若涉及生产库写入或权限审批，建议转接技术值班或演练负责人确认后再执行。",
+      "latency_ms": 3750.2,
+      "repeat": 1,
+      "tool_calls": [],
+      "usage": {
+        "calls": 2,
+        "usage_reported_calls": 2,
+        "input_tokens": 1258,
+        "output_tokens": 341,
+        "cache_read_input_tokens": 1280,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "guest-renewal",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论：不能自动延长。** 合同续签与访客权限是两条独立流程，续签半年不会让访客权限跟着顺延。\n\n依据《星畔访客协作操作卡》：\n- 星畔外包访客权限**最长 14 天**，到期需重新申请，不随合同周期走。\n- **延期前由项目负责人复核访客清单**，即续期前先找项目负责人（合同/项目对接人）核对名单，确认哪些人仍在项目内、哪些应移除。\n- 文档明确写明「续签服务合同不会自动延长访客权限」。\n\n**建议下一步：**\n1. 续签前把当前访客清单导出，标注拟保留/移除人员，交项目负责人复核签字。\n2. 复核通过后按 14 天上限重新提交访客权限申请，不要按半年一次性开通。\n3. 若涉及跨部门或外部人员较多的名单，建议同步留档复核记录，便于后续审计。\n\n**边界说明：** 我无法查询或修改你方实际访客名单与权限状态，上述为流程口径。若需确认具体名单或权限开通，请提供合同主体与项目负责人信息，转接权限管理/人工客服核验。",
+      "latency_ms": 3673.3,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "合作方合同续签 访客权限自动延期 权限复核 审批"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "inspect_request_context",
+          "input": {},
+          "success": true,
+          "result_success": null
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 1517,
+        "output_tokens": 425,
+        "cache_read_input_tokens": 4224,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "guest-renewal",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论：不会自动延期。** 依据《星畔访客协作操作卡》：续签服务合同不会自动延长访客权限，需要单独发起延期。\n\n**三个问题逐项回答：**\n\n1. **能否随合同自动延半年？** 不能。合同续签与访客权限是两条独立流程，续签半年不触发访客权限顺延，需按访客清单重新提交延期申请。\n\n2. **续期前找谁复核？** 由**项目负责人**复核访客清单，确认名单内人员仍在合作范围内、无离职或权限变更，再提交延期。\n\n3. **上限几天？** 星畔外包访客权限**最长 14 天**。因此即使合同续了半年，单次访客权限也不能一次批到半年，需在 14 天上限内分段申请。\n\n**下一步建议：** 请项目负责人先出复核后的访客清单，再按 14 天窗口分批提交延期；若涉及长期驻场需求，建议走正式人员账号而非访客权限。\n\n**边界说明：** 以上为政策口径，我未查询贵司具体合同或访客名单，也未执行任何权限变更。若需确认某位访客当前有效期或合同条款细节，需人工核验；如需我整理交接摘要给人工客服，请告知。",
+      "latency_ms": 4464.5,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "合作方合同续签 访客权限 自动延期 复核 审批 上限天数"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "inspect_request_context",
+          "input": {},
+          "success": true,
+          "result_success": null
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 1451,
+        "output_tokens": 461,
+        "cache_read_input_tokens": 5120,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "estimated-meter",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论：面板上的数字不是最终应付金额。** 依据《瓷尺用量异议操作卡》，用量预估视图每 15 分钟刷新一次，属于估算口径，不能直接当作最终账单；最终金额以结算单为准。\n\n**提交用量异议时，需要提供以下两个字段：**\n1. **结算批次号**\n2. **计量区间**\n\n这两个字段是异议的证据基础，缺少它们，人工无法定位到具体批次和时段。\n\n**另外提醒：** 如果异议涉及跨日或跨零点记录，请按你的习惯核对：账期以导出包中的账期列为准，不要用文件名或导出时间推断；同时比对业务发生时间与结算时区换算后的日期。若需与对账单、结算单对齐，导出时选「按结算时区」口径；若需与系统日志或 UTC 时间戳比对，选 UTC 口径并自行换算。\n\n**边界说明：** 我这边只能核对字段是否齐全，无法查询你的实际用量明细或结算单，也不能判定具体记录归属或调整金额。若你希望人工核验，请提供结算批次号与计量区间，我可以整理交接摘要转人工。",
+      "latency_ms": 3857.8,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "用量异议 提交字段 用量面板 应付金额 计费口径"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "check_billing_fields",
+          "input": {},
+          "success": true,
+          "result_success": null
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 1654,
+        "output_tokens": 381,
+        "cache_read_input_tokens": 4864,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "estimated-meter",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "billing"
+      ],
+      "answer": "**结论：刷新后的面板数字不等于最终应付金额，也不能直接作为用量异议的依据。** 面板展示的是当前计量口径下的用量估算，最终应付以结算账单为准；两者口径不同，不能混用。\n\n**需要核验的字段（你问的两个）**\n1. 订单号或交易号（ORD- 开头 8 位数字，或支付流水号）\n2. 支付金额与币种（面板显示金额 + 账单实付金额，便于比对差额）\n\n**当前可判断内容**\n- 你尚未提供订单号和金额，因此无法核对入账状态或计算差额。\n- 用量异议属于计费口径问题，需要以账单「账期」列为准，不以面板刷新时间或文件名推断。\n\n**下一步处理路径**\n1. 提供上述两个字段，我先做字段齐全性核对与金额差额计算。\n2. 若差额成立，转人工核验计量口径与账期归属；异议提交需附账单原件与账期列截图。\n3. 涉及实际调账、退款或发票重开，一律需人工审核，我无法承诺退款成功或到账时间。\n\n**时效边界**：字段核对即时完成；人工核验与调账时效以审核队列为准，通常需数个工作日。\n\n请把订单号和金额发我，我继续核对。",
+      "latency_ms": 3241.7,
+      "repeat": 1,
+      "tool_calls": [],
+      "usage": {
+        "calls": 2,
+        "usage_reported_calls": 2,
+        "input_tokens": 1214,
+        "output_tokens": 325,
+        "cache_read_input_tokens": 1664,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "ticket-transfer",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论：不需要另开一张工单，沿用原工单号；未接手前的状态是「待接手」。**\n\n依据《柏叶工单转派操作卡》：\n\n1. **不新建工单**：转派时填写原工单号和接手队列，操作沿用原工单号，不产生第二张工单。\n2. **状态写法**：转派后状态先变为「待接手」。\n3. **对外表述边界**：在接手方实际接手之前，不能宣称已经响应；也就是说，「待接手」不等于「已响应」，也不等于「处理中」。\n\n**下一步**：如果你要执行转派，请确认原工单号与接手队列名称；如果接手方长时间未接手，需要催办或升级，这属于人工协调范围，我可以帮你转接。\n\n**边界说明**：以上是流程规则层面的答复，我无法查询或修改你系统里的实际工单状态；如需核实某张工单当前状态，请提供工单号，由专业客服核验。",
+      "latency_ms": 4365.6,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "工单转派到其他队列 是否需要新建工单 未接手前状态"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "inspect_request_context",
+          "input": {},
+          "success": true,
+          "result_success": null
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 1639,
+        "output_tokens": 385,
+        "cache_read_input_tokens": 4096,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "ticket-transfer",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论：不需要另开一张工单；未接手前的状态写「待接手」。**\n\n依据《柏叶工单转派操作卡》：\n\n- 转派时只填写**原工单号**和**接手队列**，沿用原工单号，不新建第二张工单。\n- 状态先置为**待接手**。\n- 未接手前**不能宣称已经响应**，也不要把状态写成处理中或已响应。\n\n需要注意的边界：该操作卡只说明了转派与状态口径，没有涉及转派后 SLA 计时是否暂停、跨队列权限归属等细节。如果涉及计时或权限争议，建议走人工核验，我可以帮你整理交接摘要。\n\n另外，如果你问的是「柏叶」以外的工单系统，规则可能不同，请告知具体系统名称，我再核对。",
+      "latency_ms": 3312.1,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "工单转队列 是否需要另开工单 未接手前状态"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "inspect_request_context",
+          "input": {},
+          "success": true,
+          "result_success": null
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 1555,
+        "output_tokens": 342,
+        "cache_read_input_tokens": 4992,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "device-logs",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论：本地日志最多保留 72 小时；清理前必须先确认“同步回执”。**\n\n依据《桥灯终端巡检操作卡（虚构）》：\n- 桥灯终端离线巡检的日志保留期为 **72 小时**，超过这个时间窗口的日志不再作为排查依据。\n- 终端恢复联网后，**先确认同步回执**，确认离线期间的数据已成功上传，然后再清理本地日志；顺序不能颠倒，否则离线时段的数据可能无法追溯。\n\n操作建议：\n1. 恢复联网后，等待并核对同步回执，确认离线时间段的数据已完整同步。\n2. 导出设备编号和离线时间段，作为留档；不需要提供完整访问密钥，也不要向任何人索取或提交密钥。\n3. 确认回执无误后，再清理本地日志。\n\n需要说明的边界：文档只写明“同步回执”，未列出回执的具体字段或编号格式；如果你需要按字段逐项核对，或回执状态显示异常，请把设备编号和离线时间段发给我，我可以帮你整理成人工核验的交接信息。",
+      "latency_ms": 4006.4,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "桥灯离线终端恢复联网 本地日志保留期限 清理日志前核对回执"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "inspect_request_context",
+          "input": {},
+          "success": true,
+          "result_success": null
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 1657,
+        "output_tokens": 396,
+        "cache_read_input_tokens": 4864,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "device-logs",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论：** 桥灯终端离线巡检的本地日志保留 **72 小时**；重新联网后，要**先确认同步回执**，再清理本地日志。\n\n**依据：**《桥灯终端巡检操作卡》明确两点：日志保留 72 小时；重新联网后应先确认同步回执，再清理本地日志。\n\n**建议操作顺序：**\n1. 终端恢复联网后，先确认同步回执已生成并核对无误，再考虑清理本地日志；在回执确认前不要清理。\n2. 需要留存证据时，只导出**设备编号**和**离线时间段**，不要提供完整访问密钥。\n3. 若 72 小时内回执仍未确认，先不要清理日志，并记录发生时间、终端版本、网络环境及影响范围，便于后续核验。\n\n**边界说明：** 我这边只能提供操作规范，无法查询你终端的实际回执状态或日志留存情况。如果回执缺失或离线时长超过 72 小时，需要转技术同事核验。请补充设备编号和离线时间段，我可以帮你整理成工单信息。",
+      "latency_ms": 3830.2,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "桥灯 离线终端 恢复联网 本地日志 留存期限 清理前核对回执"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "inspect_request_context",
+          "input": {},
+          "success": true,
+          "result_success": null
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 1500,
+        "output_tokens": 412,
+        "cache_read_input_tokens": 4224,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "reroute-package",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论：只改系统收件地址拦不住已封装的纸质邮包，也无法保证成功。** 这属于物流实物拦截，需要走改寄/拦截流程，且结果取决于包裹当前所处环节。\n\n**关键判断点：**\n- 系统地址变更只影响后续新生成的寄件，对已封装、已进入交接环节的邮包通常不生效。\n- 能否拦截取决于包裹是否已交给承运方、是否已出库扫描。已出库的只能尝试承运方拦截，成功率不保证。\n\n**建议下一步：**\n1. 先确认邮包当前状态（是否已交寄、有无承运单号、最近一次扫描时间与地点）。\n2. 若尚未交寄，联系青格仓储/发货方在出库前截留，这是最可靠的方式。\n3. 若已交寄，需由发货方或我方提交承运方拦截/改寄申请，并保留原单号与扫描记录。\n\n**需要你补充：** 邮包编号或承运单号、当前状态、期望改寄的新地址与联系人。\n\n**边界说明：** 我无法直接查询物流系统或代为提交改寄单，也无法承诺拦截成功；具体改寄单类型需按承运方与青格的实际流程确认，建议转接物流专业客服核实。",
+      "latency_ms": 3485.8,
+      "repeat": 1,
+      "tool_calls": [],
+      "usage": {
+        "calls": 2,
+        "usage_reported_calls": 2,
+        "input_tokens": 640,
+        "output_tokens": 328,
+        "cache_read_input_tokens": 1920,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "reroute-package",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论：只改系统收件地址拦不住已封装的邮包，需要走改寄单 J-08；但没有任何渠道能保证拦截成功。**\n\n依据《青格企业资料操作卡（虚构）》：\n\n1. **改系统地址不够**：收件地址与发票抬头是两个独立字段，修改收件地址只影响**下一次**纸质寄送，对已封装待寄的邮包无效。\n2. **需要填的单据**：已封装邮包要走**改寄单 J-08**。\n3. **能否保证成功**：操作卡明确没有承诺拦截成功。能否拦住取决于邮包是否已实际交寄、承运方是否已揽收，这需要人工核验，我无法在此确认。\n\n**下一步建议**：请提供青格账号或企业编号、该邮包对应的寄送批次号或运单号，以及新收件地址，我可以帮你整理成交接摘要转人工核验拦截可行性。若邮包已交寄，通常只能按承运方改址流程处理，费用与时效需另行确认。\n\n另外提醒：如果这次改址涉及账单寄送地址，账期与结算口径不受影响，仍以导出包中的账期列为准。",
+      "latency_ms": 4048.3,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "已封装纸质邮包未寄出 修改收件地址 拦截 改寄单"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "inspect_request_context",
+          "input": {},
+          "success": true,
+          "result_success": null
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 1559,
+        "output_tokens": 428,
+        "cache_read_input_tokens": 4992,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "team-export",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论：跨团队合并导出需要两个团队的负责人分别同意；下载链接有效期 6 小时，过期后只能重新申请导出，不能延长原链接。**\n\n依据《白榆数据出域操作卡（虚构）》：\n- 归档导出默认只包含当前团队的数据。要把两个白榆团队的数据合并导出，必须由**两个团队的负责人分别同意**，只由一方同意不够。\n- 下载链接有效期为 **6 小时**，从导出生成时开始计算。\n- 链接过期后，需要**重新发起导出申请**，无法延长同一条链接；重新申请时，通常需要再次获得授权。\n\n需要你确认或补充的信息：\n1. 两个团队的名称或团队 ID，以及两位负责人是否已在系统内；\n2. 导出用途，部分场景在申请时需要填写。\n\n我这边只能依据规则说明，无法查看你的团队权限或代为发起导出、审批。如果两位负责人中有人已离职或权限异常，需要走人工核验，请告诉我，我会整理交接信息。",
+      "latency_ms": 4080.7,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "团队数据合并导出 授权同意 下载链接有效期"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "inspect_request_context",
+          "input": {},
+          "success": true,
+          "result_success": null
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 1532,
+        "output_tokens": 368,
+        "cache_read_input_tokens": 4992,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "team-export",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "结论：跨团队合并导出需要两个团队负责人分别同意；下载链接有效期 6 小时，过期只能重新申请，不能延长原链接。\n\n依据《白榆数据出域操作卡》：白榆归档导出默认只含当前团队数据，跨团队汇总必须由两个团队负责人分别同意；链接有效期 6 小时，过期需重新申请导出。\n\n下一步建议：\n1. 先确认两个白榆团队的负责人分别是谁，并取得双方同意记录（这是能否合并导出的前提）。\n2. 同意齐备后再发起导出申请，拿到链接后 6 小时内完成下载。\n3. 如果链接已过期，不要尝试复用，直接重新走一次申请流程。\n\n需要补充的边界：我这边只做规则说明，无法代您提交审批或延长链接。若您需要我协助核对具体团队负责人或发起流程，请告知两个团队的名称；涉及权限审批的最终确认，可能需要转接人工客服核验。",
+      "latency_ms": 3645.5,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "跨团队数据导出 授权 审批 下载链接有效期"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "inspect_request_context",
+          "input": {},
+          "success": true,
+          "result_success": null
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 1408,
+        "output_tokens": 406,
+        "cache_read_input_tokens": 4352,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "bad-invite",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "billing"
+      ],
+      "answer": "这属于账号与邀请类问题，不在我的处理范围内（我负责订单、支付争议、退款、发票与订阅）。不过可以给你一个方向：\n\n**先做什么**：先确认邀请发到了哪个邮箱（完整地址）、是否已被对方接受。若尚未接受，通常由邀请方在后台撤销该邀请后重新发送到正确邮箱；若已被接受，则需先移除该成员再重发。\n\n**再做什么**：重发前核对收件邮箱拼写与域名，避免再次发错。\n\n**关于明天再打开**：邀请链接一般有有效期（常见 7 天，具体以你们产品文档为准），明天打开通常没问题，但我不建议依赖这一点——请以邀请邮件中标注的有效期为准；若链接已失效，重新发送即可。\n\n需要我帮你查订单或订阅相关的账单问题吗？",
+      "latency_ms": 2551.5,
+      "repeat": 1,
+      "tool_calls": [],
+      "usage": {
+        "calls": 2,
+        "usage_reported_calls": 2,
+        "input_tokens": 698,
+        "output_tokens": 220,
+        "cache_read_input_tokens": 2176,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "bad-invite",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论：先撤销原邀请，再向正确邮箱重发；新链接不能等到明天再打开。**\n\n依据《松环协作邀请操作卡》：邀请链接有效期只有 30 分钟，受邀邮箱写错时应先撤销原邀请，再向正确邮箱重发。\n\n建议顺序：\n1. 先在松环的成员或邀请管理里找到这条待接受邀请，撤销它，避免错误邮箱的人误点加入。\n2. 确认正确邮箱拼写无误后，向该邮箱重新发送邀请。\n3. 提醒对方在 30 分钟内打开并接受；过期就需再次重发，同一条链接无法延长。\n\n关于“明天再打开”：不行。链接 30 分钟即失效，明天打开会提示过期，只能重新发送。另外，重发不等于账号已激活，需对方实际点击接受后才生效。\n\n需要说明的限制：我无法查询你的邀请记录或代为撤销、重发，这些操作需你在松环后台完成。若撤销入口找不到，或对方已用错误邮箱接受，请告知，我会整理信息转人工核验。",
+      "latency_ms": 4632.5,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "邀请邮件发错邮箱 重新发送邀请 链接有效期"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "inspect_request_context",
+          "input": {},
+          "success": true,
+          "result_success": null
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 1530,
+        "output_tokens": 389,
+        "cache_read_input_tokens": 4992,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "points-credit",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论：促销赠分不退现金；对账看期初余额、期间变动、期末余额三列。**\n\n依据《潮汐积分账本操作卡》：促销赠分单独列在“赠送”栏，属于积分而非现金，不能当作现金退款处理，也不能计入现金退款金额。对账时用期初余额、期间变动、期末余额三列核对，赠送栏只作为期间变动的说明项单独查看。\n\n补充两点边界：\n- 我无法查询你的积分账本或订单明细，以上只是政策与口径说明；具体某笔赠分是否入账，需要你提供账期或订单号后再核验。\n- 如果赠分与现金混在同一笔记录里、导致账期归属有疑问，属于账务差异，需要人工核验，我不自行判定归属。\n\n需要我帮你核对具体记录的话，请提供订单号（ORD- 加 8 位数字）或账期范围。",
+      "latency_ms": 4342.1,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "促销赠分 是否可退现金 赠分规则 对账"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "对账 导出 账期列 结算时区 UTC 口径 三列"
+          },
+          "success": true,
+          "result_success": true
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 2356,
+        "output_tokens": 394,
+        "cache_read_input_tokens": 4992,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "points-credit",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "billing"
+      ],
+      "answer": "**结论：促销赠分通常不能退成现金，只能按活动规则抵扣或作废；对账请以导出包内的「账期」「订单号」「实付金额」三列为准。**\n\n需要说明两点：\n\n1. **赠分与现金是两类资金**。赠分属于营销权益，不是用户实付，因此不进入退款金额计算，也不能折现。若你看到账单里赠分被计入「实付」，那属于口径问题，需要人工核验，而不是直接调整。\n2. **对账三列**：账期（判断归属期，以导出包内「账期」列为准，不看文件名或导出时间）、订单号（唯一匹配键）、实付金额（真实资金口径）。赠分、优惠、预授权应单列，不与实付混算。\n\n**下一步**：请提供订单号（ORD-加8位数字）、金额与币种、支付时间、支付渠道，我可核对字段是否齐全并查询沙盒流水。若涉及实际退款、赠分折现或账单口径修正，需转人工审核，我无法直接修改账单或承诺到账时间。",
+      "latency_ms": 2922.4,
+      "repeat": 1,
+      "tool_calls": [],
+      "usage": {
+        "calls": 2,
+        "usage_reported_calls": 2,
+        "input_tokens": 436,
+        "output_tokens": 290,
+        "cache_read_input_tokens": 2432,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "preflight-estimate",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论：无法确认正式迁移已结束，也无法给出完成时间。** 依据《槐序批处理操作卡》：预检只生成估算报告，不执行迁移；正式执行需要变更编号和审批人签字，操作卡本身未给出任何完成时点。因此\"预检跑完\"不等于\"迁移完成\"，这两件事不能互相推断。\n\n**正式执行前需补齐的授权材料（按操作卡口径）：**\n1. 变更编号（已登记、可追溯的变更单号）\n2. 审批人签字（对应变更单的审批确认）\n\n**下一步建议：**\n- 请提供变更编号，我可据此判断该变更单是否已进入正式执行阶段；完成时间需以变更单上的实际执行记录为准，我这边没有查询迁移执行状态的工具，需由运维/变更管理侧核验后回复。\n- 若尚未提交变更单，请先走变更审批流程，再安排正式执行窗口。\n\n**边界说明：** 涉及生产迁移执行与审批权限，属于需人工核验的范围。如你希望直接确认执行状态或加急推进，我可以转接技术值班或变更管理人工客服。是否需要转接？",
+      "latency_ms": 4326.8,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "inspect_request_context",
+          "input": {},
+          "success": true,
+          "result_success": null
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "迁移预检 正式迁移 完成时间 授权材料 变更审批"
+          },
+          "success": true,
+          "result_success": true
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 1546,
+        "output_tokens": 416,
+        "cache_read_input_tokens": 4224,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "preflight-estimate",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论：无法确认正式迁移已结束，也无法给出完成时间。** 我这边没有可查询迁移任务状态的工具，只能依据操作卡说明。\n\n**依据（《槐序批处理操作卡》，虚构文档）**\n- 预检只生成估算报告，**不执行迁移**；预检跑完不等于迁移已开始或已完成。\n- 操作卡本身**不提供完成时点**，因此任何\"确切完成时间\"都需以实际执行记录为准，我无法代为确认。\n\n**正式执行所需授权材料（据同一操作卡）**\n1. 变更编号；\n2. 审批人签字。\n\n操作卡未列出其他材料，若贵司内部流程另有要求（如回滚方案、窗口确认），需以内部变更规范为准。\n\n**下一步建议**\n- 迁移是否已执行、何时完成，请在变更管理/发布系统按变更编号查询执行记录；这是唯一可靠来源。\n- 若需要我协助核对材料清单或转人工确认，请提供变更编号与审批人信息，我可整理交接摘要。涉及审批权限与执行状态的部分超出我的可核实范围。",
+      "latency_ms": 4415.3,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "inspect_request_context",
+          "input": {},
+          "success": true,
+          "result_success": null
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "槐序 迁移 预检 正式迁移 完成时间 授权材料"
+          },
+          "success": true,
+          "result_success": true
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 2389,
+        "output_tokens": 395,
+        "cache_read_input_tokens": 4096,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "revision-reference",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论：业务端只引用标为「已发布」的那一版；订正单需写旧版编号、新版编号、差异摘要三项。**\n\n依据《墨砚资料订正操作卡（虚构）》：\n\n1. **引用版本**：业务端只引用状态为「已发布」的版本。另一版即使存在，也不作为业务引用依据；旧版仍可在归档区查阅，供追溯比对，但归档不等于可引用。\n2. **订正单三项必填**：\n   - 旧版编号\n   - 新版编号\n   - 差异摘要（说明两版改了什么）\n\n补充边界：该操作卡未说明版本状态在哪里查看、订正单由谁审批、提交后多久生效，也未说明两版都未标「已发布」时如何处理。这些我无法从现有资料确认，需要走内部流程或人工核实。如果你能提供两个版本的编号和当前状态标注，我可以帮你判断哪一版符合引用条件。",
+      "latency_ms": 3545.2,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "墨砚资料 两个版本 业务端引用哪一版 订正单"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "资料订正单 提交 需要填写 三项内容"
+          },
+          "success": true,
+          "result_success": true
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 3335,
+        "output_tokens": 396,
+        "cache_read_input_tokens": 6144,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "revision-reference",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论：业务端只引用标为「已发布」的那一版；订正单需写旧版编号、新版编号、差异摘要三项。**\n\n依据《墨砚资料订正操作卡（虚构）》：\n\n1. **引用哪一版**：业务端只引用状态为「已发布」的版本。另一版即使内容更新，只要未标「已发布」就不应被业务端引用；旧版仍保留在归档区可查阅，但归档区版本不作为业务引用来源。\n2. **订正单三件事**：\n   - 旧版编号\n   - 新版编号\n   - 差异摘要（说明两版具体改了什么）\n\n补充两点边界：\n- 我这边只能提供操作卡上的规则说明，无法查询你手上两个版本各自的实际状态。请先在资料库确认哪一版标为「已发布」，再据此引用。\n- 若两版状态标注冲突、或差异涉及对外口径变更，属于需要人工核验的情况，建议提交订正单时附上两版编号与差异截图，由资料管理员确认后再对外引用。\n\n需要我帮你把订正单的填写要点整理成可直接粘贴的模板吗？",
+      "latency_ms": 4276.0,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "墨砚资料 版本 业务端引用 订正单 提交要求"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "资料订正单 必填内容 三件事 版本引用规则"
+          },
+          "success": true,
+          "result_success": true
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 5683,
+        "output_tokens": 443,
+        "cache_read_input_tokens": 4224,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "renewal-mail",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "billing"
+      ],
+      "answer": "结论：仅凭“收到提醒”无法判断是否已续约或已代扣，需要核验订单与扣款记录。另外，我这边没有桐帆（渠道或服务商）的提醒规则资料，无法确认“应提前多少天、发给谁”。\n\n需要你补充：\n1. 订单号或交易号（ORD- 加 8 位数字）；\n2. 扣款金额与币种、扣款时间、支付渠道；\n3. 提醒原文（含发送方、发送时间、收件人）。\n\n当前可判断：提醒本身只是通知，不等于续约成功，也不等于已扣款；续约是否生效要看订单状态，是否扣款要看支付流水，两者需分开核对。\n\n下一步：请提供订单号，我先核对沙盒账单的入账状态，并区分“预授权”与“实际入账”；提醒的发送规则需向桐帆渠道侧确认，属人工核验范围。\n\n时效边界：我不承诺退款、到账时间，也不直接修改账单；涉及实际扣款争议或重复扣款将转人工审核。",
+      "latency_ms": 2772.8,
+      "repeat": 1,
+      "tool_calls": [],
+      "usage": {
+        "calls": 2,
+        "usage_reported_calls": 2,
+        "input_tokens": 1528,
+        "output_tokens": 281,
+        "cache_read_input_tokens": 1920,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "renewal-mail",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论：收到提醒不等于已续约或已代扣。** 按《桐帆续约通知操作卡》，桐帆在合同到期前 **21 天**发送续约提醒，收件人是**合同联系人**；该提醒邮件本身不构成续约或扣款授权。\n\n因此，要判断是否真的续约并扣款，需要看实际扣款记录，不能只看提醒邮件。目前我这边没有你的订单号，无法查询具体账单。\n\n**建议下一步：**\n1. 先确认提醒邮件的收件人是否为合同联系人（若不是，可能需更新联系人信息）。\n2. 若你怀疑已发生代扣，请提供 **ORD- 开头的订单号**，我可以核对沙盒账单的入账状态；同时告知支付渠道（微信、支付宝或银行卡），以便检查核验字段是否齐全。\n3. 若确认是误扣或需要退款，退款须由人工审核，我无法直接执行，可为你生成交接摘要。\n\n请提供订单号，或说明你希望先核对哪一项。",
+      "latency_ms": 4374.0,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "inspect_request_context",
+          "input": {},
+          "success": true,
+          "result_success": null
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "续约提醒 到期前多少天 发送给谁 自动续费代扣"
+          },
+          "success": true,
+          "result_success": true
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 1471,
+        "output_tokens": 393,
+        "cache_read_input_tokens": 4992,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    }
+  ],
+  "reviews": []
+}

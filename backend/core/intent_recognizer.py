@@ -26,6 +26,7 @@ from anthropic import AsyncAnthropic
 from core.llm_utils import create_message, extract_text_content
 from core.amount_entities import AMOUNT, amount_mentions
 from core.env import env_bool, env_value
+from core.order_entities import extract_order_ids, switched_order_ids
 from core.request_budget import POLICY
 
 logger = logging.getLogger(__name__)
@@ -489,8 +490,9 @@ class IntentRecognizer:
     def _extract_entities(self, message: str) -> Dict[str, List[str]]:
         """用规则提取高价值实体，避免每次识别都额外调用 LLM。"""
         message = self._clean_text(message)
+        switched = switched_order_ids(message)
         return {
-            "order_id": self._unique(re.findall(r"(?:订单号?|order(?:_id)?|#)\s*[:：#]?\s*([A-Za-z0-9_-]{4,32})", message, re.I)),
+            "order_id": extract_order_ids(message) if switched is None else switched,
             "product": [],
             "date": self._unique(re.findall(r"(今天|明天|昨天|本周|这周|下周|\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?)", message)),
             "amount": amount_mentions(message)[0],

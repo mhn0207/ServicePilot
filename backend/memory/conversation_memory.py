@@ -18,7 +18,7 @@ import logging
 import os
 import re
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -26,22 +26,49 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
-import chromadb
 import redis.asyncio as redis
 from redis.exceptions import WatchError
 from anthropic import AsyncAnthropic
 
 from core.llm_utils import create_message, extract_text_content
 from core.performance import record_event
-from core.concurrency import ConversationBusyError, KeyedLocks, redis_lease
-from core.env import env_value
+from core.redaction import redact
+from core.concurrency import ConversationBusyError, KeyedLocks, LeaseLostError, redis_lease
+from core.conversation_state import merge_state
+from core.env import is_production
+from core.order_entities import legacy_shortcut_order
 from core.storage_health import ChromaHealthProbe
 
 logger = logging.getLogger(__name__)
-_migrated_conversation: ContextVar[Optional[tuple[str, str]]] = ContextVar(
-    "memory_migrated_conversation",
-    default=None,
-)
+
+
+@dataclass(frozen=True)
+class _ConversationLease:
+    manager: "MemoryManager"
+    conversation_id: str
+    token: str
+
+
+_active_conversation: ContextVar[Optional[_ConversationLease]] = ContextVar("active_conversation", default=None)
+
+# Ownership and all turn writes must run in one Redis operation. An old worker
+# can resume after the lease expires but before its renewal task wakes up.
+_COMMIT_TURN = """
+local token, question, answer, state, receipt, trace, trace_id = unpack(ARGV)
+if redis.call('GET', KEYS[1]) ~= token then return 0 end
+if question ~= '' then
+    redis.call('LPUSH', KEYS[2], question, answer)
+    redis.call('EXPIRE', KEYS[2], 86400)
+    if state ~= '' then redis.call('SETEX', KEYS[3], 86400, state) end
+end
+redis.call('SETEX', KEYS[4], 86400, receipt)
+if trace ~= '' then
+    redis.call('SETEX', KEYS[5], 604800, trace)
+    redis.call('LPUSH', KEYS[6], trace_id)
+    redis.call('LTRIM', KEYS[6], 0, 199)
+end
+return 1
+"""
 
 
 class MsgRole(Enum):
@@ -111,6 +138,8 @@ class MemoryManager:
         base_url:     Optional[str] = None,
         model:        str = "claude-3-5-sonnet-20241022",
     ):
+        import chromadb
+
         kwargs: Dict[str, Any] = {"api_key": api_key}
         if base_url:
             kwargs["base_url"] = base_url
@@ -133,8 +162,7 @@ class MemoryManager:
             remote_chroma = True
             logger.info(f"ChromaDB 已连接: {chroma_host}:{chroma_port}")
         except Exception as ex:
-            env = (env_value("SERVICEPILOT_ENV", "development") or "development").lower()
-            if env == "production":
+            if is_production():
                 raise RuntimeError("生产环境记忆 ChromaDB 不可用，禁止切换到本地库") from ex
             logger.info(f"ChromaDB 服务不可用，使用本地嵌入式模式: {chroma_path}")
             chroma = chromadb.PersistentClient(
@@ -166,15 +194,16 @@ class MemoryManager:
     async def conversation(self, user_id: str, conv_id: str):
         # 哈希避免 user_id/conv_id 中的分隔符引起锁键碰撞。
         safe_user, safe_conv = self._safe_text(user_id), self._safe_text(conv_id)
-        digest = hashlib.sha256(json.dumps([safe_user, safe_conv]).encode()).hexdigest()
+        digest = self._conversation_id(safe_user, safe_conv)
         async with self._request_locks.hold(digest):
-            async with redis_lease(self._redis, f"lock:conversation:{digest}"):
+            async with redis_lease(self._redis, f"lock:conversation:{digest}") as lease_token:
                 await self._migrate_legacy_keys(safe_user, safe_conv)
-                token = _migrated_conversation.set((safe_user, safe_conv))
+                lease = _ConversationLease(self, digest, lease_token)
+                token = _active_conversation.set(lease)
                 try:
-                    yield
+                    yield lease
                 finally:
-                    _migrated_conversation.reset(token)
+                    _active_conversation.reset(token)
 
     # ── 写入 ──────────────────────────────────────────────────────────────────
 
@@ -185,28 +214,35 @@ class MemoryManager:
         raw = await self._redis.get(self.receipt_key(user_id, conv_id, request_id))
         return json.loads(raw) if raw else None
 
+    async def get_business_state(self, user_id, conv_id):
+        """Consult the immediately preceding receipt when old shortcuts omitted slots."""
+        _, _, state = await self._read_session_state(user_id, conv_id, message_limit=2)
+        return state
+
     async def commit_turn(self, user_id, conv_id, request_id, message, response, trace=None, *, state=None):
         """原子保存一整轮及响应回执；由 conversation 锁保护。"""
-        await self._migrate_legacy_keys(user_id, conv_id)
         def raw(role, content):
             return json.dumps({"role": role, "content": self._safe_text(content),
                 "ts": datetime.now().isoformat(), "metadata": {"request_id": request_id}})
-        key = self._wm_key(user_id, conv_id)
-        async with self._redis.pipeline(transaction=True) as pipe:
-            if response.get("status") != "failed":
-                pipe.lpush(key, raw("user", message), raw("assistant", response["response"]))
-                pipe.expire(key, 86400)
-                if state is not None:
-                    pipe.setex(self._state_key(user_id, conv_id), 86400, json.dumps(state))
-            pipe.setex(self.receipt_key(user_id, conv_id, request_id), 86400,
-                        json.dumps({"message": message, "response": response}))
-            if trace:
-                from core.redaction import redact
-                encoded_trace = json.dumps(redact(trace))
-                pipe.setex("trace:" + response["request_id"], 7 * 86400, encoded_trace)
-                pipe.lpush("trace:recent", response["request_id"])
-                pipe.ltrim("trace:recent", 0, 199)
-            await pipe.execute()
+        digest = self._conversation_id(user_id, conv_id)
+        lease = self._held_conversation(digest)
+        scope = nullcontext(lease) if lease else self.conversation(user_id, conv_id)
+        successful = response.get("status") != "failed"
+        trace_id = response["request_id"] if trace else ""
+        async with scope as held:
+            committed = await self._redis.eval(
+                _COMMIT_TURN, 6,
+                f"lock:conversation:{digest}", self._wm_key(user_id, conv_id),
+                self._state_key(user_id, conv_id), self.receipt_key(user_id, conv_id, request_id),
+                "trace:" + trace_id, "trace:recent",
+                held.token, raw("user", message) if successful else "",
+                raw("assistant", response["response"]) if successful else "",
+                json.dumps(state) if successful and state is not None else "",
+                json.dumps({"message": message, "response": response}),
+                json.dumps(redact(trace)) if trace else "", trace_id,
+            )
+            if not committed:
+                raise LeaseLostError("会话锁已失效，请使用相同请求编号重试")
 
     async def get_trace(self, request_id):
         raw = await self._redis.get("trace:" + request_id)
@@ -333,16 +369,44 @@ class MemoryManager:
 
     # ── 读取 ──────────────────────────────────────────────────────────────────
 
-    async def _read_session_state(self, user_id: str, conv_id: str) -> tuple[List[Message], str, Dict[str, Any]]:
+    async def _read_session_state(self, user_id: str, conv_id: str, *, message_limit=None) -> tuple[List[Message], str, Dict[str, Any]]:
         """单次 pipeline 读取当前会话的工作记忆、摘要和业务状态。"""
         await self._migrate_legacy_keys(user_id, conv_id)
         async with self._redis.pipeline(transaction=False) as pipe:
-            pipe.lrange(self._wm_key(user_id, conv_id), 0, self.WORKING_MAX - 1)
+            pipe.lrange(self._wm_key(user_id, conv_id), 0, (message_limit or self.WORKING_MAX) - 1)
             pipe.get(self._summary_key(user_id, conv_id))
             pipe.get(self._state_key(user_id, conv_id))
             raws, summary, state_raw = await pipe.execute()
         recent = self._messages_from_raw(raws)
-        return recent, summary or "", json.loads(state_raw) if state_raw else {}
+        state = json.loads(state_raw) if state_raw else {}
+        if len(recent) >= 2:
+            state = await self._recover_shortcut_state(user_id, conv_id, recent[-2], recent[-1], state)
+        return recent, summary or "", state
+
+    async def _recover_shortcut_state(self, user_id, conv_id, question, answer, state):
+        # Old command handlers atomically committed the pair and receipt but skipped the slots.
+        # Historical prose alone is never sufficient to change the active order.
+        if question.role != MsgRole.USER or answer.role != MsgRole.ASSISTANT:
+            return state
+        client_id = question.metadata.get("request_id")
+        if not client_id or client_id != answer.metadata.get("request_id"):
+            return state
+        candidate = legacy_shortcut_order(question.content, answer.content)
+        if candidate is None:
+            return state
+        order_id, tool = candidate
+        if state.get("entities", {}).get("order_id") == [order_id]:
+            return state
+        receipt = await self.get_turn_receipt(user_id, conv_id, client_id)
+        if not receipt or receipt.get("message") != question.content:
+            return state
+        reply = receipt.get("response") or {}
+        if (reply.get("conv_id") != conv_id or reply.get("status") != "success" or
+                reply.get("routing_reason") != "沙盒聊天命令" or reply.get("tools_used") != [tool] or
+                reply.get("response") != answer.content or not reply.get("request_id") or reply.get("entities")):
+            return state
+        # An identified switch starts fresh, including when older slots had no order ID.
+        return merge_state({}, {"order_id": [order_id]}, "billing", question.content, reply["request_id"])
 
     async def get_context(self, user_id: str, conv_id: str, query: str = "") -> MemoryContext:
         """
@@ -475,11 +539,18 @@ class MemoryManager:
                                 timestamp=datetime.fromisoformat(d["ts"]), metadata=d.get("metadata", {})))
         return msgs
 
-    async def get_history(self, user_id: str, conv_id: str) -> List[Dict[str, str]]:
+    async def get_history(self, user_id: str, conv_id: str, *, include_request_ids: bool = False) -> List[Dict[str, str]]:
         """Read recent committed messages only; never trigger migration, LLM or maintenance."""
         raws = await self._redis.lrange(self._wm_key(user_id, conv_id), 0, self.WORKING_MAX - 1)
-        return [{"role": m.role.value, "content": m.content, "timestamp": m.timestamp.isoformat()}
-                for m in self._messages_from_raw(raws) if m.role in (MsgRole.USER, MsgRole.ASSISTANT)]
+        history = []
+        for m in self._messages_from_raw(raws):
+            if m.role not in (MsgRole.USER, MsgRole.ASSISTANT):
+                continue
+            item = {"role": m.role.value, "content": m.content, "timestamp": m.timestamp.isoformat()}
+            if include_request_ids and isinstance(m.metadata.get("request_id"), str):
+                item["client_request_id"] = m.metadata["request_id"]
+            history.append(item)
+        return history
 
     async def _get_working_memory(self, user_id: str, conv_id: str) -> List[Message]:
         await self._migrate_legacy_keys(user_id, conv_id)
@@ -572,12 +643,18 @@ class MemoryManager:
     def _state_key(cls, user_id: str, conv_id: str) -> str:
         return f"state_v1:{cls._conversation_id(user_id, conv_id)}"
 
+    def _held_conversation(self, digest):
+        lease = _active_conversation.get()
+        if lease and lease.manager is self and lease.conversation_id == digest:
+            return lease
+        return None
+
     async def _migrate_legacy_keys(self, user_id: str, conv_id: str) -> None:
         # 带冒号的旧键无法确定原始归属，保留原数据但禁止自动读取/迁移。
         user_id, conv_id = self._safe_text(user_id), self._safe_text(conv_id)
         if ":" in user_id or ":" in conv_id:
             return
-        if _migrated_conversation.get() == (user_id, conv_id):
+        if self._held_conversation(self._conversation_id(user_id, conv_id)):
             return
         # RENAMENX 原子迁移并保留 TTL；已有新数据时不覆盖，单次 EVAL 同时处理两类旧键。
         script = """

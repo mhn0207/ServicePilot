@@ -5,7 +5,7 @@
         <h3>请求追踪</h3>
         <span class="state-label">
           <i :class="{ working: busy, complete: lastResponse && !busy }"></i>
-          {{ busy ? '处理中' : lastResponse ? '已完成' : '待开始' }}
+          {{ requestStatus }}
         </span>
       </div>
       <p class="inspector-intro">{{ busy ? '正在等待服务返回处理结果。' : lastResponse ? '本次请求的处理路径与路由结果。' : '发送一条消息，查看 Agent 的处理过程。' }}</p>
@@ -34,7 +34,7 @@
           </span>
           <div>
             <strong>Agent 路由</strong>
-            <p>{{ lastResponse ? lastResponse.primaryAgent || lastResponse.agentType || '未返回 Agent' : '分配给合适的 Agent' }}</p>
+            <p>{{ lastResponse ? lastResponse.agentTypes?.join(' + ') || lastResponse.primaryAgent || lastResponse.agentType || '未返回 Agent' : '分配给合适的 Agent' }}</p>
           </div>
         </li>
         <li>
@@ -43,7 +43,7 @@
           </span>
           <div>
             <strong>生成回复</strong>
-            <p>{{ busy ? '等待回复' : lastResponse ? lastResponse.escalated ? '已转人工处理' : '回复已生成' : '等待新的请求' }}</p>
+            <p>{{ busy ? '等待回复' : lastResponse ? lastResponse.escalated ? '建议人工介入' : '回复已生成' : '等待新的请求' }}</p>
           </div>
         </li>
       </ol>
@@ -61,6 +61,10 @@
         </div>
       </div>
       <p v-if="lastResponse?.routingReason" class="routing-note">{{ lastResponse.routingReason }}</p>
+      <p v-if="lastResponse?.clientRequestId" class="receipt-info">
+        <strong v-if="lastResponse.replayed">已取回原回执</strong>
+        <span>请求 ID</span><code>{{ lastResponse.clientRequestId }}</code>
+      </p>
       <details v-if="lastTrace?.trace" class="inspector-tools">
         <summary>
           <span>工具调用</span>
@@ -118,6 +122,11 @@ const props = defineProps({
   monitorData: { type: Object, required: true }
 })
 defineEmits(['refresh'])
+const requestStatus = computed(() => {
+  if (props.busy) return '处理中'
+  if (!props.lastResponse) return '待开始'
+  return { partial: '部分完成', failed: '处理失败' }[props.lastResponse.status] || '已完成'
+})
 const activeAlerts = computed(() => props.monitorData.active_alerts || [])
 const agentCount = computed(() => Object.keys(props.monitorData.agent_stats || {}).length)
 const totalRequests = computed(() => Object.values(props.monitorData.agent_stats || {}).reduce((sum, item) => sum + Number(item.total || 0), 0))

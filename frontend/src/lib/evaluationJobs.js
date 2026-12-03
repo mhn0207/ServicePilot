@@ -4,6 +4,12 @@ export async function pollEvaluation(initial, fetchJob, { isCurrent = () => true
   while (isCurrent()) {
     onProgress(job)
     if (job.status === 'completed') return job.result
+    if (job.status === 'outcome_unknown') {
+      const error = new Error(`${job.error} 可继续查询原任务，另开新任务可能再次计费。`)
+      error.code = 'eval_outcome_unknown'
+      error.jobId = job.job_id
+      throw error
+    }
     if (job.status === 'failed' || job.status === 'cancelled') {
       const error = new Error(job.error || '评测任务失败')
       error.terminal = true

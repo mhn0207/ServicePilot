@@ -1,0 +1,33 @@
+{
+  "packet_sha256": "56c3a325e078147b3544c054b428fb9b749841aea5e939636f32d84c7f032807",
+  "selected_cases": [
+    "queue-code",
+    "statement-amendment"
+  ],
+  "keys": {
+    "af7c91cd3c7283da1245": [
+      1,
+      "queue-code",
+      1,
+      "single"
+    ],
+    "e829174abede155a78dd": [
+      1,
+      "queue-code",
+      1,
+      "routed"
+    ],
+    "a31023da8c05beebb448": [
+      1,
+      "statement-amendment",
+      1,
+      "routed"
+    ],
+    "4ffc97c2ebed01a290c0": [
+      1,
+      "statement-amendment",
+      1,
+      "single"
+    ]
+  }
+}

@@ -101,12 +101,13 @@
                       <small v-else-if="item.role === 'assistant'">Agent</small>
                     </div>
                     <p>{{ item.content }}</p>
+                    <small v-if="item.error && item.clientRequestId" class="muted">请求 ID · {{ item.clientRequestId }}</small>
                     <button
                       v-if="item.id === failedChat?.id"
                       class="chat-retry"
                       type="button"
                       :disabled="busy"
-                      @click="performAction('chat', sendMessage, failedChat.content)"
+                      @click="performAction('chat', sendMessage, failedChat)"
                     >重试此请求</button>
                     <span v-if="item.meta && !item.error" class="agent-tag">
                       <AppIcon name="route" />
@@ -162,6 +163,8 @@
                     自动路由
                   </span>
                   <div class="send-controls">
+                    <button v-if="pendingRecovery" class="chat-retry" type="button"
+                      @click="performAction('chat', sendMessage, pendingRecovery)">恢复上次请求</button>
                     <span class="keyboard-hint">⌘ / Ctrl + Enter</span>
                     <button
                       class="send-button"
@@ -298,6 +301,7 @@
           </div>
         </section>
       </section>
+      <ReviewDesk v-else-if="activeView === 'reviews'" :settings="settings" />
       <section v-else class="page page-evaluation">
         <div class="page-heading">
           <div class="heading-copy">
@@ -307,9 +311,12 @@
           </div>
           <button @click="performAction('evaluation', runEvaluation)" :disabled="busy">
             <AppIcon :name="busy && pendingAction === 'evaluation' ? 'refresh' : 'play'" :class="{ spinning: busy && pendingAction === 'evaluation' }" />
-            {{ busy && pendingAction === 'evaluation' ? '评测运行中' : '运行评测' }}
+            {{ busy && pendingAction === 'evaluation' ? '评测运行中' : unknownEvalJobId ? '查询原任务' : '运行评测' }}
           </button>
         </div>
+        <p v-if="evalError" role="alert">{{ evalError }}</p>
+        <button v-if="unknownEvalJobId" :disabled="busy"
+          @click="performAction('evaluation', runEvaluation, unknownEvalJobId)">另开新评测（可能再次计费）</button>
         <RagEvaluation :settings="settings" />
         <div v-if="evalData" class="evaluation-content">
           <div class="evaluation-summary">
@@ -461,7 +468,10 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import {
   addKnowledge,
   apiBaseUrl,
+  serviceOrigin,
   createInitialSettings,
+  newRequestId,
+  recoverableChatId,
   reloadSkills,
   requestChat,
   requestHealth,
@@ -480,6 +490,7 @@ import AppIcon from './components/AppIcon.vue'
 import RequestInspector from './components/RequestInspector.vue'
 import RagEvaluation from './components/RagEvaluation.vue'
 import KnowledgeDocuments from './components/KnowledgeDocuments.vue'
+import ReviewDesk from './components/ReviewDesk.vue'
 
 import { createRequestState } from './lib/requestState'
 
@@ -508,15 +519,17 @@ const connectionDraft = reactive({ endpoint: '', userId: '', conversationId: '',
 const pendingAction = ref('')
 const chatProgress = ref('')
 const failedChat = ref(null)
+const pendingRecovery = ref(null)
 const searched = ref(false)
 const searchError = ref('')
 const views = [
   { id: 'chat', label: '对话', icon: 'chat' },
+  { id: 'reviews', label: '人工复核', icon: 'check' },
   { id: 'knowledge', label: '知识库', icon: 'book' },
   { id: 'evaluation', label: '评测', icon: 'chart' }
 ]
 const prompts = [
-  { label: '支付争议', text: '企业订单 A123 登录提示 401，而且疑似被重复扣款 99 元，请帮我梳理排障、支付核验和人工审核步骤。' },
+  { label: '支付争议', text: '登录时报 401，同时订单 ORD-20261024 疑似重复扣款，请分别说明如何处理。' },
   { label: '技术排查', text: '企业服务登录返回 401，应该如何确认影响范围并排查认证问题？' },
   { label: '发票咨询', text: '企业订阅需要补开发票，应该准备哪些信息，哪些情况需要财务审核？' }
 ]
@@ -526,6 +539,8 @@ const skillsData = ref({ count: 0, skills: [], errors: [] })
 const lastResponse = ref(null)
 const lastTrace = ref(null)
 const evalData = ref(null)
+const evalError = ref('')
+const unknownEvalJobId = ref('')
 const toast = ref('')
 let toastTimer
 let messageSequence = 0
@@ -552,6 +567,16 @@ const docsUrl = computed(() => `${currentApiUrl.value}/docs`)
 const userInitial = computed(() => (settings.userId || 'U').slice(0, 1).toUpperCase())
 
 watch(() => settings.conversationId, persist)
+watch(() => [settings.endpoint, settings.pythonToken, settings.userId, settings.conversationId,
+  draft.value.trim(), busy.value, failedChat.value], async (_, __, onCleanup) => {
+  let current = true
+  onCleanup(() => { current = false })
+  pendingRecovery.value = null
+  const content = draft.value.trim()
+  if (!content || busy.value || failedChat.value?.content === content) return
+  const clientRequestId = await recoverableChatId({ ...settings }, content)
+  if (current && clientRequestId) pendingRecovery.value = { content, clientRequestId, fromStorage: true }
+})
 onMounted(() => { restoreConversation(); refreshConsole() })
 onBeforeUnmount(() => {
   requestState.invalidate()
@@ -584,11 +609,24 @@ function closeOnBackdrop(event) {
 
 function saveConnection() {
   const endpoint = connectionDraft.endpoint.trim().replace(/\/+$/, '')
-  if (!endpoint || !(endpoint.startsWith('/') || /^https?:\/\//i.test(endpoint))) {
+  const origin = serviceOrigin(endpoint)
+  if (!origin || !(endpoint.startsWith('/') || /^https?:\/\//i.test(endpoint))) {
     showToast('请输入代理路径或 HTTP / HTTPS 服务地址')
     return
   }
-  const changed = connectionDraft.pythonToken !== settings.pythonToken || endpoint !== currentApiUrl.value || connectionDraft.userId.trim() !== settings.userId || connectionDraft.conversationId.trim() !== settings.conversationId
+  const draftToken = connectionDraft.pythonToken.trim()
+  const originChanged = origin !== serviceOrigin(currentApiUrl.value)
+  const token = originChanged && draftToken === settings.pythonToken ? '' : draftToken
+  const accountOrServiceChanged = connectionDraft.userId.trim() !== settings.userId || endpoint !== currentApiUrl.value
+  const credentialsChanged = token !== settings.pythonToken
+  const changed = credentialsChanged || accountOrServiceChanged || connectionDraft.conversationId.trim() !== settings.conversationId
+  if (accountOrServiceChanged || credentialsChanged) {
+    draft.value = ''
+    searchQuery.value = ''
+    docTitle.value = ''
+    docContent.value = ''
+    knowledgeManageAccess.value = 'unknown'
+  }
   if (changed) {
     requestState.invalidate()
     chatController?.abort()
@@ -601,6 +639,8 @@ function saveConnection() {
     searched.value = false
     searchError.value = ''
     evalData.value = null
+    evalError.value = ''
+    unknownEvalJobId.value = ''
     monitorData.value = { agent_stats: {}, tool_stats: {}, active_alerts: [], suggestions: [] }
     skillsData.value = { count: 0, skills: [], errors: [] }
     knowledgeCount.value = '—'
@@ -608,9 +648,9 @@ function saveConnection() {
     healthLabel.value = '未检查'
     statusText.value = ''
   }
-  const identityChanged = connectionDraft.userId.trim() !== settings.userId || endpoint !== currentApiUrl.value
+  const identityChanged = accountOrServiceChanged || (credentialsChanged && !!settings.pythonToken)
   settings.endpoint = endpoint
-  settings.pythonToken = connectionDraft.pythonToken.trim()
+  settings.pythonToken = token
   settings.userId = connectionDraft.userId.trim()
   settings.conversationId = identityChanged && connectionDraft.conversationId.trim() === settings.conversationId ? '' : connectionDraft.conversationId.trim()
   persist()
@@ -697,6 +737,22 @@ async function reloadSkillSet() {
   } finally { if (request.isCurrent()) busy.value = false }
 }
 
+function mergeRecoveredReceipt(items, receipt) {
+  const { clientRequestId, question, answer } = receipt
+  const index = items.findIndex((item, i) => item.role === 'assistant' && !item.error && (
+    item.clientRequestId ? item.clientRequestId === clientRequestId
+      : item.content === answer && items[i - 1]?.role === 'user'
+        && !items[i - 1].clientRequestId && items[i - 1].content === question
+  ))
+  if (index >= 0) {
+    items[index] = { ...items[index], clientRequestId, recoveredReceipt: receipt }
+    return
+  }
+  const meta = '已恢复的请求回执'
+  items.push({ id: createMessageId(), role: 'user', content: question, meta, clientRequestId },
+    { id: createMessageId(), role: 'assistant', content: answer, meta, clientRequestId, recoveredReceipt: receipt })
+}
+
 async function restoreConversation() {
   const request = requestState.begin('action')
   historyError.value = ''
@@ -706,8 +762,12 @@ async function restoreConversation() {
   try {
     const data = await requestHistory(request.settings)
     if (!request.isCurrent()) return
-    messages.value = data.messages.map(item => ({ id: createMessageId(), role: item.role,
-      content: item.content, meta: '已恢复的近期消息' }))
+    const restored = data.messages.map(item => ({ id: createMessageId(), role: item.role,
+      content: item.content, clientRequestId: item.client_request_id, meta: '已恢复的近期消息' }))
+    for (const item of messages.value) {
+      if (item.recoveredReceipt) mergeRecoveredReceipt(restored, item.recoveredReceipt)
+    }
+    messages.value = restored
     await nextTick()
     if (request.isCurrent()) messageList.value?.scrollTo({ top: messageList.value.scrollHeight })
   } catch {
@@ -729,16 +789,20 @@ function updateChatProgress(stage) {
   }
 }
 
-async function sendMessage(retryContent) {
-  const content = retryContent ?? draft.value.trim()
+async function sendMessage(retry) {
+  const content = retry?.content ?? draft.value.trim()
   if (!content || busy.value || historyError.value) return
-  if (failedChat.value?.content === content) {
-    messages.value = messages.value.filter(item => item.id !== failedChat.value.id)
-  } else {
+  if (retry?.id) {
+    messages.value = messages.value.filter(item => item.id !== retry.id)
+  } else if (!retry?.fromStorage) {
     messages.value.push({ id: createMessageId(), role: 'user', content })
   }
   failedChat.value = null
-  if (retryContent === undefined || draft.value.trim() === content) draft.value = ''
+  if (!retry || draft.value.trim() === content) draft.value = ''
+  if (!retry && !settings.conversationId) {
+    settings.conversationId = newRequestId()
+    persist()
+  }
   lastResponse.value = null
   lastTrace.value = null
   nextTick(() => messageList.value?.scrollTo({ top: messageList.value.scrollHeight, behavior: 'smooth' }))
@@ -750,27 +814,40 @@ async function sendMessage(retryContent) {
   try {
     const response = await requestChat(request.settings, content, {
       signal: controller.signal,
+      retryId: retry?.clientRequestId,
       onStage(stage) { if (request.isCurrent()) updateChatProgress(stage) }
     })
     if (!request.isCurrent()) return
-    chatProgress.value = '已保存回复，正在加载运行详情'
     if (response.conversationId && !settings.conversationId) {
       settings.conversationId = response.conversationId
       persist()
     }
-    const trace = await loadToolTrace(response.requestId, request)
-    if (!request.isCurrent()) return
     lastResponse.value = response
-    lastTrace.value = trace
-    const meta = [response.intent, response.primaryAgent || response.agentType, response.knowledgeUsed ? 'RAG' : '', response.escalated ? '转人工' : ''].filter(Boolean).join(' · ')
-    messages.value.push({ id: createMessageId(), role: 'assistant', content: response.response, meta, trace: lastTrace.value?.trace || null })
-    await loadMonitor()
+    if (retry?.fromStorage) {
+      mergeRecoveredReceipt(messages.value, {
+        clientRequestId: retry.clientRequestId, question: content, answer: response.response
+      })
+      await restoreConversation()
+      void loadMonitor()
+      return
+    }
+    const meta = [response.intent, response.agentTypes?.join(' + ') || response.primaryAgent || response.agentType, response.knowledgeUsed ? 'RAG' : '', response.escalated ? '建议人工介入' : ''].filter(Boolean).join(' · ')
+    const id = createMessageId()
+    messages.value.push({ id, role: 'assistant', content: response.response, meta, trace: null,
+      clientRequestId: response.clientRequestId })
+    void loadToolTrace(response.requestId, request).then(trace => {
+      if (!trace || !request.isCurrent()) return
+      lastTrace.value = trace
+      const message = messages.value.find(item => item.id === id)
+      if (message) message.trace = trace.trace
+    })
+    void loadMonitor()
   } catch (error) {
     if (!request.isCurrent()) return
     const id = createMessageId()
-    messages.value.push({ id, role: 'assistant', content: error.message, meta: '请求失败', error: true })
+    messages.value.push({ id, role: 'assistant', content: error.message, meta: '请求失败', error: true, clientRequestId: error.clientRequestId })
     if (error.retryable !== false && (!error.status || error.status >= 500)) {
-      failedChat.value = { id, content }
+      failedChat.value = { id, content, clientRequestId: error.clientRequestId, fromStorage: retry?.fromStorage }
     }
   } finally {
     if (chatController === controller) chatController = null
@@ -791,7 +868,7 @@ function clearConversation() {
   messages.value = []
   lastResponse.value = null
   lastTrace.value = null
-  settings.conversationId = crypto.randomUUID()
+  settings.conversationId = newRequestId()
   historyError.value = ''
   persist()
 }
@@ -867,11 +944,14 @@ async function handleUpload(event) {
   } finally { if (request.isCurrent()) busy.value = false }
 }
 
-async function runEvaluation() {
+async function runEvaluation(replaceUnknownJobId) {
   const request = requestState.begin('action')
   busy.value = true
+  evalError.value = ''
+  unknownEvalJobId.value = ''
   try {
     const data = await requestEvaluation(request.settings, null, {
+      replaceUnknownJobId,
       isCurrent: request.isCurrent,
       onProgress: job => {
         if (request.isCurrent()) statusText.value = `评测任务 ${job.job_id}：${job.status === 'queued' ? '排队中' : '运行中'}，已完成 ${job.completed}/${job.total} 组`
@@ -883,6 +963,8 @@ async function runEvaluation() {
   } catch (error) {
     if (!request.isCurrent()) return
     statusText.value = error.message
+    evalError.value = error.message
+    if (error.code === 'eval_outcome_unknown') unknownEvalJobId.value = error.jobId
     showToast('评测运行失败')
   } finally { if (request.isCurrent()) busy.value = false }
 }

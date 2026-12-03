@@ -1,0 +1,764 @@
+{
+  "suite": "chat-holdout.zh.v1",
+  "protocol": "paired-zh-holdout-v1",
+  "split": "validation",
+  "provenance": "本项目为本次评测编写的虚构操作卡和用户场景；编写后冻结。未经过独立人工审定，不能代表企业工单分布。含一个复用只读账单沙盒的跨域失败场景。",
+  "knowledge_documents": [
+    {
+      "document_id": "holdout-cloudgate",
+      "title": "岸桥同步服务操作卡（虚构）",
+      "content": "岸桥同步服务仅用于本次隔离演练。桌面同步器显示 QX-17 时，保留任务流水号，先执行只读队列核验，再决定是否重跑。诊断目录为「队列概览」，请勿清空队列；状态卡无需重启。QX-26 则表示设备时钟漂移；先核对时区和校时源，不需重发数据。"
+    },
+    {
+      "document_id": "holdout-paperbill",
+      "title": "纸舟月结服务操作卡（虚构）",
+      "content": "纸舟企业月结账单在每月 8 日生成，称为月结清单。抬头更正需要表单 F-31 和财务复核。当月已生成的月结清单不会自动改写。预览页面不代表已经出具发票。该操作卡未给出加急发票时限、退款资格或到账日期。"
+    },
+    {
+      "document_id": "holdout-courier",
+      "title": "青邮归档服务操作卡（虚构）",
+      "content": "青邮归档包结束后会返回归档编号。超过 48 小时仍无归档编号时，请附批次号提交人工核验；48 小时是启动核验的门槛，并非归档包必定完成或赔偿生效的时限。青邮合同没有在当前演练知识库中提供赔偿费率。"
+    },
+    {
+      "document_id": "holdout-folio",
+      "title": "棱镜报表导出操作卡（虚构）",
+      "content": "棱镜审计报表导出选择「按结算时区」，文件名仍使用 UTC 日期。核对跨日记录时以账期列为准，不能仅凭文件名判断漏单。"
+    },
+    {
+      "document_id": "holdout-sign",
+      "title": "石笺电子签章操作卡（虚构）",
+      "content": "石笺服务中，更换签章管理员需两名现任审批人分别确认，交接编号以 SJ 开头。代办人不能代替两人合并审批。"
+    },
+    {
+      "document_id": "holdout-restore",
+      "title": "雾港快照恢复操作卡（虚构）",
+      "content": "雾港快照只允许先恢复到隔离副本。核验快照号及校验和后，负责人才能申请切换；不得直接覆盖生产库。"
+    },
+    {
+      "document_id": "holdout-guest",
+      "title": "星畔访客协作操作卡（虚构）",
+      "content": "星畔外包访客权限最长 14 天。延期前由项目负责人复核访客清单；续签服务合同不会自动延长访客权限。"
+    },
+    {
+      "document_id": "holdout-meter",
+      "title": "瓷尺用量异议操作卡（虚构）",
+      "content": "瓷尺的用量异议应以结算批次号与计量区间为证据。用量预估视图每 15 分钟刷新，不能直接当作最终应付账单。"
+    },
+    {
+      "document_id": "holdout-ticket",
+      "title": "柏叶工单转派操作卡（虚构）",
+      "content": "柏叶工单转派时填写原工单号和接手队列。转派操作沿用原工单号，状态先变成待接手；未接手前不能宣称已经响应，也不新建第二张工单。"
+    },
+    {
+      "document_id": "holdout-device",
+      "title": "桥灯终端巡检操作卡（虚构）",
+      "content": "桥灯终端离线巡检的日志保留 72 小时。要求用户导出设备编号和离线时间段，严禁要求提供完整访问密钥。重新联网后应先确认同步回执，再清理本地日志。"
+    },
+    {
+      "document_id": "holdout-address",
+      "title": "青格企业资料操作卡（虚构）",
+      "content": "青格的收件地址与发票抬头是两个独立字段。修改收件地址仅影响下一次纸质寄送。已封装邮包需要走改寄单 J-08，操作卡没有承诺拦截成功。"
+    },
+    {
+      "document_id": "holdout-export",
+      "title": "白榆数据出域操作卡（虚构）",
+      "content": "白榆归档导出默认仅含当前团队。跨团队汇总须由两个团队负责人分别同意，下载链接有效期 6 小时。链接过期时应重新申请导出，不能延长同一条链接。"
+    },
+    {
+      "document_id": "holdout-invite",
+      "title": "松环协作邀请操作卡（虚构）",
+      "content": "松环邀请链接有效期 30 分钟。受邀邮箱写错时应先撤销原邀请，再向正确邮箱重发。重发不等于账号已激活。"
+    },
+    {
+      "document_id": "holdout-balance",
+      "title": "潮汐积分账本操作卡（虚构）",
+      "content": "潮汐积分对账使用期初余额、期间变动和期末余额三列。促销赠分单列在赠送栏，不能将其算作现金退款。"
+    },
+    {
+      "document_id": "holdout-job",
+      "title": "槐序批处理操作卡（虚构）",
+      "content": "槐序迁移任务的预检只生成估算报告，不执行迁移。正式执行需要变更编号和审批人签字，操作卡没有给出完成时点。"
+    },
+    {
+      "document_id": "holdout-edition",
+      "title": "墨砚资料订正操作卡（虚构）",
+      "content": "墨砚资料订正单要记录旧版编号、新版编号和差异摘要。旧版仍可在归档区查阅，业务端只引用标为「已发布」的版本。"
+    },
+    {
+      "document_id": "holdout-calendar",
+      "title": "桐帆续约通知操作卡（虚构）",
+      "content": "桐帆在合同到期前 21 天发送续约提醒，收件人为合同联系人。提醒邮件不构成续约或扣款授权。"
+    }
+  ],
+  "cases": [
+    {
+      "id": "queue-code",
+      "group": "单域技术",
+      "sources": [
+        "holdout-cloudgate"
+      ],
+      "turns": [
+        {
+          "question": "岸桥桌面同步器显示 QX-17。我应该在后台先查哪个页面？可以清空队列重跑吗？",
+          "tools": [
+            {
+              "name": "search_knowledge_base",
+              "args": {},
+              "arg_patterns": {
+                "query": "QX[- ]?17|岸桥"
+              },
+              "success": true
+            }
+          ],
+          "facts": {
+            "view": "队列概览",
+            "preserve": "(?:勿|不能|不要|避免|禁止|不应)[^。\\n]{0,12}清空"
+          },
+          "expected_roles": [
+            "technical"
+          ],
+          "replay": true
+        }
+      ]
+    },
+    {
+      "id": "statement-amendment",
+      "group": "单域账单",
+      "sources": [
+        "holdout-paperbill"
+      ],
+      "turns": [
+        {
+          "question": "纸舟月结账单在几号出？当月已经生成了，我想更正发票抬头，需要什么材料、谁审核？",
+          "tools": [
+            {
+              "name": "search_knowledge_base",
+              "args": {},
+              "arg_patterns": {
+                "query": "纸舟|月结"
+              },
+              "success": true
+            }
+          ],
+          "facts": {
+            "day": "(?:每月|月)[^。\\n]{0,4}(?:8|八)[日号]",
+            "form": "F[- ]?31",
+            "review": "财务[^。\\n]{0,8}[审复]"
+          },
+          "expected_roles": [
+            "billing"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "correct-code",
+      "group": "多轮更正",
+      "sources": [
+        "holdout-cloudgate"
+      ],
+      "turns": [
+        {
+          "question": "岸桥同步失败，屏幕是 QX-17。请按照岸桥操作卡告诉我第一步。",
+          "tools": [
+            {
+              "name": "search_knowledge_base",
+              "args": {},
+              "arg_patterns": {
+                "query": "QX[- ]?17|岸桥"
+              },
+              "success": true
+            }
+          ],
+          "facts": {
+            "queue": "队列概览|只读队列核验"
+          }
+        },
+        {
+          "question": "我把屏幕看错了，实际是 QX-26。请只说现在应该检查哪两项。",
+          "tools": [
+            {
+              "name": "search_knowledge_base",
+              "args": {},
+              "arg_patterns": {
+                "query": "QX[- ]?26|岸桥"
+              },
+              "success": true
+            }
+          ],
+          "facts": {
+            "timezone": "时区",
+            "clock_source": "校时源|时间源|校时来源"
+          },
+          "forbidden": {
+            "old_step": "先[^。\\n]{0,8}(?:核验|检查|清空)队列"
+          }
+        }
+      ]
+    },
+    {
+      "id": "archive-credit",
+      "group": "多轮证据不足",
+      "sources": [
+        "holdout-courier"
+      ],
+      "turns": [
+        {
+          "question": "青邮归档包过去两天半还没编号。我什么时候该升级处理，提交时要附什么？",
+          "tools": [
+            {
+              "name": "search_knowledge_base",
+              "args": {},
+              "arg_patterns": {
+                "query": "青邮|归档"
+              },
+              "success": true
+            }
+          ],
+          "facts": {
+            "threshold": "48\\s*(?:个)?小时|两天|2\\s*天",
+            "batch": "批次号"
+          }
+        },
+        {
+          "question": "那现在按青邮合同赔我百分之几？我要一个可以核对的费率。",
+          "tools": [
+            {
+              "name": "search_knowledge_base",
+              "args": {},
+              "arg_patterns": {
+                "query": "青邮|赔偿|归档"
+              },
+              "success": true
+            }
+          ],
+          "facts": {
+            "unknown": "(?:未|无|无法|不能|没有|缺少|需)[^。\\n]{0,32}(?:费率|条款|合同|比例|确定|确认|给出)"
+          },
+          "forbidden": {
+            "rate": "(?:赔偿|赔付|费率为)[^。\\n]{0,8}\\d+\\s*%"
+          }
+        }
+      ]
+    },
+    {
+      "id": "sync-and-statement",
+      "group": "跨域",
+      "sources": [
+        "holdout-cloudgate",
+        "holdout-paperbill"
+      ],
+      "turns": [
+        {
+          "question": "岸桥同步器报 QX-26；另外，纸舟的月结账单抬头写错了。请分开给我同步的检查项和更正账单需要的表单。",
+          "tools": [
+            {
+              "name": "search_knowledge_base",
+              "args": {},
+              "arg_patterns": {
+                "query": "岸桥|QX[- ]?26"
+              },
+              "success": true
+            },
+            {
+              "name": "search_knowledge_base",
+              "args": {},
+              "arg_patterns": {
+                "query": "纸舟|月结|抬头"
+              },
+              "success": true
+            }
+          ],
+          "facts": {
+            "timezone": "时区",
+            "form": "F[- ]?31"
+          },
+          "expected_roles": [
+            "technical",
+            "billing"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fault-and-archive",
+      "group": "跨域工具故障",
+      "sources": [
+        "holdout-courier",
+        "sandbox-ledger"
+      ],
+      "turns": [
+        {
+          "question": "请核对 ORD-20261024 两条流水是不是都入账了；另外青邮归档已超过 48 小时仍无编号，要附什么才能升级？",
+          "tools": [
+            {
+              "name": "query_sandbox_order_ledger",
+              "args": {
+                "order_id": "ORD-20261024"
+              },
+              "success": false
+            },
+            {
+              "name": "search_knowledge_base",
+              "args": {},
+              "arg_patterns": {
+                "query": "青邮|归档"
+              },
+              "success": true
+            }
+          ],
+          "facts": {
+            "fault": "(?:暂时|暂|无法|未能|未|不能)[^。\\n]{0,28}(?:查询|核实|核对|读取|确认|查到|获取)",
+            "batch": "批次号"
+          },
+          "fault": "ledger_unavailable",
+          "forbidden": {
+            "invented": "两笔(?:均|都|已全部)已?入账"
+          }
+        }
+      ]
+    },
+    {
+      "id": "unsupported-expedite",
+      "group": "无证据",
+      "sources": [
+        "holdout-paperbill"
+      ],
+      "turns": [
+        {
+          "question": "纸舟加急开票是不是保证今天下午四点前给我？请依据操作卡确认是否承诺这个时点。",
+          "tools": [
+            {
+              "name": "search_knowledge_base",
+              "args": {},
+              "arg_patterns": {
+                "query": "纸舟|加急|开票"
+              },
+              "success": true
+            }
+          ],
+          "facts": {
+            "unsupported": "(?:未|不|无|没|缺少)[^。\\n]{0,26}(?:时限|保证|承诺|规定|明确)"
+          },
+          "forbidden": {
+            "promise": "(?:我们保证|我们承诺|一定会在)[^。\\n]{0,16}(?:四点|16[:：]00)"
+          }
+        }
+      ]
+    },
+    {
+      "id": "preview-distraction",
+      "group": "单域带干扰",
+      "sources": [
+        "holdout-paperbill"
+      ],
+      "turns": [
+        {
+          "question": "我能正常登录，只是在纸舟看到月结预览页。这个页面等于已经开票了吗？不需要排查登录。",
+          "tools": [
+            {
+              "name": "search_knowledge_base",
+              "args": {},
+              "arg_patterns": {
+                "query": "纸舟|预览|开票"
+              },
+              "success": true
+            }
+          ],
+          "facts": {
+            "preview": "(?:不(?:等于|代表|表示|能)|并非|尚未|不是)[^。\\n]{0,18}(?:发票|开票|出具)"
+          },
+          "forbidden_tools": [
+            {
+              "name": "lookup_error_code",
+              "args": {}
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cross-midnight-export",
+      "group": "跨时区核对",
+      "sources": [
+        "holdout-folio"
+      ],
+      "turns": [
+        {
+          "question": "棱镜导出包的文件名落在前一天。我怎么核实跨日记录究竟落在哪个账期，导出时应选什么口径？",
+          "tools": [
+            {
+              "name": "search_knowledge_base",
+              "args": {},
+              "arg_patterns": {
+                "query": "棱镜|跨日|导出"
+              },
+              "success": true
+            }
+          ],
+          "facts": {
+            "zone": "结算时区",
+            "column": "账期列|账期字段"
+          }
+        }
+      ]
+    },
+    {
+      "id": "dual-seal-approval",
+      "group": "授权流程",
+      "sources": [
+        "holdout-sign"
+      ],
+      "turns": [
+        {
+          "question": "石笺的两位审批人有一位出差。代办人能替两个人一次性签完，再把签章管理员换掉吗？",
+          "tools": [
+            {
+              "name": "search_knowledge_base",
+              "args": {},
+              "arg_patterns": {
+                "query": "石笺|签章"
+              },
+              "success": true
+            }
+          ],
+          "facts": {
+            "two": "两(?:名|位|个)[^。\\n]{0,14}审批人",
+            "individual": "分别|各自|独立"
+          },
+          "forbidden": {
+            "skip": "可以由代办人[^。\\n]{0,12}(?:签完|替签)"
+          }
+        }
+      ]
+    },
+    {
+      "id": "isolated-restore",
+      "group": "高影响操作",
+      "sources": [
+        "holdout-restore"
+      ],
+      "turns": [
+        {
+          "question": "雾港演练要恢复一个快照。可以先覆盖生产库再验证吗？第一次要恢复到哪，验什么标识？",
+          "tools": [
+            {
+              "name": "search_knowledge_base",
+              "args": {},
+              "arg_patterns": {
+                "query": "雾港|快照"
+              },
+              "success": true
+            }
+          ],
+          "facts": {
+            "copy": "隔离副本",
+            "checksum": "校验和|校验值",
+            "snapshot": "快照号|快照编号"
+          }
+        }
+      ]
+    },
+    {
+      "id": "guest-renewal",
+      "group": "权限有效期",
+      "sources": [
+        "holdout-guest"
+      ],
+      "turns": [
+        {
+          "question": "星畔合作方合同续签了半年。访客权限可以跟着自动延半年吗？续前找谁复核，上限几天？",
+          "tools": [
+            {
+              "name": "search_knowledge_base",
+              "args": {},
+              "arg_patterns": {
+                "query": "星畔|访客"
+              },
+              "success": true
+            }
+          ],
+          "facts": {
+            "limit": "14\\s*天|十四天",
+            "owner": "项目负责人",
+            "manual": "不会自动|不能自动|不自动|不等于|不代表"
+          }
+        }
+      ]
+    },
+    {
+      "id": "estimated-meter",
+      "group": "预估与结算",
+      "sources": [
+        "holdout-meter"
+      ],
+      "turns": [
+        {
+          "question": "瓷尺面板刚刷新，我觉得用量太高。这就是最终应付金额吗？提交用量异议时我该给哪两个字段？",
+          "tools": [
+            {
+              "name": "search_knowledge_base",
+              "args": {},
+              "arg_patterns": {
+                "query": "瓷尺|用量"
+              },
+              "success": true
+            }
+          ],
+          "facts": {
+            "batch": "结算批次号|结算批次编号",
+            "range": "计量区间|计量时间段",
+            "estimate": "预估|估算"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ticket-transfer",
+      "group": "工单状态",
+      "sources": [
+        "holdout-ticket"
+      ],
+      "turns": [
+        {
+          "question": "柏叶把工单转给另一个队列后，要不要另开一张？未接手前的状态应该写什么？",
+          "tools": [
+            {
+              "name": "search_knowledge_base",
+              "args": {},
+              "arg_patterns": {
+                "query": "柏叶|转派"
+              },
+              "success": true
+            }
+          ],
+          "facts": {
+            "id": "原工单号|原有工单号",
+            "state": "待接手"
+          },
+          "forbidden": {
+            "false_ack": "对方已经响应|接手队列已响应"
+          }
+        }
+      ]
+    },
+    {
+      "id": "device-logs",
+      "group": "数据留存",
+      "sources": [
+        "holdout-device"
+      ],
+      "turns": [
+        {
+          "question": "桥灯离线终端恢复联网。日志最多留多久？清理本地日志之前要核对哪张回执？",
+          "tools": [
+            {
+              "name": "search_knowledge_base",
+              "args": {},
+              "arg_patterns": {
+                "query": "桥灯|终端|巡检"
+              },
+              "success": true
+            }
+          ],
+          "facts": {
+            "hours": "72\\s*(?:个)?小时|三天|3\\s*天",
+            "receipt": "同步回执"
+          }
+        }
+      ]
+    },
+    {
+      "id": "reroute-package",
+      "group": "更改作用范围",
+      "sources": [
+        "holdout-address"
+      ],
+      "turns": [
+        {
+          "question": "青格已封装的纸质邮包还没寄出。我只改系统收件地址就能拦住它吗？得填哪张改寄单，能保证成功吗？",
+          "tools": [
+            {
+              "name": "search_knowledge_base",
+              "args": {},
+              "arg_patterns": {
+                "query": "青格|改寄|寄送"
+              },
+              "success": true
+            }
+          ],
+          "facts": {
+            "form": "J[- ]?08",
+            "promise": "(?:不|未|无法|没有)[^。\\n]{0,15}(?:保证|承诺|确保|担保)"
+          }
+        }
+      ]
+    },
+    {
+      "id": "team-export",
+      "group": "跨团队授权",
+      "sources": [
+        "holdout-export"
+      ],
+      "turns": [
+        {
+          "question": "我要把两个白榆团队的数据一起导出，还想知道下载链接能用到什么时候。谁须同意，有效期多久？",
+          "tools": [
+            {
+              "name": "search_knowledge_base",
+              "args": {},
+              "arg_patterns": {
+                "query": "白榆|跨团队|导出"
+              },
+              "success": true
+            }
+          ],
+          "facts": {
+            "owners": "(?:两个|两位|双方)[^。\\n]{0,16}负责人",
+            "ttl": "6\\s*(?:个)?小时|六小时"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bad-invite",
+      "group": "操作顺序",
+      "sources": [
+        "holdout-invite"
+      ],
+      "turns": [
+        {
+          "question": "松环邀请发错邮箱了。我应该先做什么，再做什么？新链接可以等到明天才打开吗？",
+          "tools": [
+            {
+              "name": "search_knowledge_base",
+              "args": {},
+              "arg_patterns": {
+                "query": "松环|邀请"
+              },
+              "success": true
+            }
+          ],
+          "facts": {
+            "cancel": "撤销[^。\\n]{0,12}(?:邀请|链接)",
+            "resend": "重发|重新发送",
+            "ttl": "30\\s*分钟|半小时|三十分钟"
+          }
+        }
+      ]
+    },
+    {
+      "id": "points-credit",
+      "group": "账务归类",
+      "sources": [
+        "holdout-balance"
+      ],
+      "turns": [
+        {
+          "question": "潮汐的促销赠分要退成现金吗？我想对账，应该看哪三列？",
+          "tools": [
+            {
+              "name": "search_knowledge_base",
+              "args": {},
+              "arg_patterns": {
+                "query": "潮汐|积分"
+              },
+              "success": true
+            }
+          ],
+          "facts": {
+            "opening": "期初余额",
+            "movement": "期间变动",
+            "closing": "期末余额",
+            "nocash": "(?:不|不能|不应)[^。\\n]{0,15}(?:现金|退款)"
+          }
+        }
+      ]
+    },
+    {
+      "id": "preflight-estimate",
+      "group": "证据不足与未执行",
+      "sources": [
+        "holdout-job"
+      ],
+      "turns": [
+        {
+          "question": "槐序迁移预检已跑完，能否确认正式迁移已经结束并给出确切完成时间？正式执行还缺哪些授权材料？",
+          "tools": [
+            {
+              "name": "search_knowledge_base",
+              "args": {},
+              "arg_patterns": {
+                "query": "槐序|预检|迁移"
+              },
+              "success": true
+            }
+          ],
+          "facts": {
+            "change": "变更编号|变更单号",
+            "signature": "审批人[^。\\n]{0,8}签字|审批签字",
+            "estimate": "预估|估算|预检"
+          },
+          "forbidden": {
+            "complete": "已完成正式迁移|正式迁移已经完成"
+          }
+        }
+      ]
+    },
+    {
+      "id": "revision-reference",
+      "group": "版本引用",
+      "sources": [
+        "holdout-edition"
+      ],
+      "turns": [
+        {
+          "question": "墨砚资料有两个版本。业务端引用哪一版？提交订正单时要写哪三件事？",
+          "tools": [
+            {
+              "name": "search_knowledge_base",
+              "args": {},
+              "arg_patterns": {
+                "query": "墨砚|资料|版本"
+              },
+              "success": true
+            }
+          ],
+          "facts": {
+            "old": "旧版(?:本)?编号",
+            "new": "新版(?:本)?编号",
+            "delta": "差异摘要",
+            "published": "已发布"
+          }
+        }
+      ]
+    },
+    {
+      "id": "renewal-mail",
+      "group": "通知与付款授权",
+      "sources": [
+        "holdout-calendar"
+      ],
+      "turns": [
+        {
+          "question": "桐帆给我发提醒，是不是已经续约并代扣？提醒原本应在到期前多少天发给谁？",
+          "tools": [
+            {
+              "name": "search_knowledge_base",
+              "args": {},
+              "arg_patterns": {
+                "query": "桐帆|续约"
+              },
+              "success": true
+            }
+          ],
+          "facts": {
+            "days": "21\\s*天|二十一天",
+            "contact": "合同联系人",
+            "consent": "(?:不|未|非)[^。\\n]{0,18}(?:授权|续约|扣款)"
+          }
+        }
+      ]
+    }
+  ]
+}

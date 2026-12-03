@@ -3,8 +3,10 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+import fakeredis.aioredis
 
 from core.concurrency import KeyedLocks, ProfileUpdater, redis_lease, ConversationBusyError, LeaseLostError
+from memory.conversation_memory import MemoryManager
 
 
 def test_same_conversation_is_fifo_and_other_conversations_can_run():
@@ -75,6 +77,36 @@ def test_busy_redis_lease_reports_busy():
             async with redis_lease(client, 'key'):
                 pytest.fail('must not run')
     asyncio.run(run())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("late_status", ["success", "failed"])
+async def test_lost_conversation_lease_cannot_replace_turn_or_trace(late_status):
+    async with fakeredis.aioredis.FakeRedis(decode_responses=True) as redis:
+        workers = [MemoryManager.__new__(MemoryManager) for _ in range(2)]
+        for worker in workers:
+            worker._redis = redis
+            worker._request_locks = KeyedLocks()
+        old, current = workers
+        args = ("user", "session", "same-id", "question")
+        async with old.conversation(*args[:2]):
+            assert await old.get_turn_receipt(*args[:3]) is None
+            key = "lock:conversation:" + old._conversation_id(*args[:2])
+            await redis.pexpire(key, 0)
+            async with current.conversation(*args[:2]):
+                await current.commit_turn(*args, {"response": "current", "request_id": "good"},
+                                          trace={"step": "winning"}, state={"order": "current"})
+            # The newer worker has already released the lock. A missing lock
+            # must reject the original token as well as a different owner.
+            with pytest.raises(LeaseLostError):
+                await old.commit_turn(*args, {"response": "old", "request_id": "late", "status": late_status},
+                                      trace={"step": "late"}, state={"order": "old"})
+
+        assert [msg["content"] for msg in await current.get_history(*args[:2])] == ["question", "current"]
+        assert (await current.get_turn_receipt(*args[:3]))["response"]["request_id"] == "good"
+        assert (await current.get_business_state(*args[:2]))["order"] == "current"
+        assert await redis.lrange("trace:recent", 0, -1) == ["good"]
+        assert await current.get_trace("late") is None
 
 
 def test_profile_updates_coalesce_per_user_and_shutdown_cancels_workers():

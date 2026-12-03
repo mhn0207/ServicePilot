@@ -7,6 +7,58 @@ from core.conversation_state import merge_state
 from agents.agent_orchestrator import BillingAgent, Request
 from agents.tools import AgentToolSpec
 
+
+@pytest.mark.parametrize(("message", "expected"), [
+    ("请查ord-20261024的流水（ORD-20261024）", ["ORD-20261024"]),
+    ("ORD-20261024、订单 #aB_12、order_id: cD-34 和 #4321", ["ORD-20261024", "aB_12", "cD-34", "4321"]),
+    ("查XORD-20261024、ORD-202610241、ORD-20261024-01、ORD-20261024_A、ORD-１２３４５６７８", []),
+    ("刚才查的是 ORD-20261024，现在改查 ORD-20261023 的流水", ["ORD-20261023"]),
+    ("把订单号从 ORD-20261024 改为 ord-20261023", ["ORD-20261023"]),
+    ("刚才查的是 ORD-20261024，现在查另外一单", []),
+    ("现在改查另一单的流水，刚才查的是 ORD-20261024。", []),
+    ("现在改查另一单的流水，刚才的订单是 ORD-20261024。", []),
+    ("改查 ORD-20261023，刚才查的是 ORD-20261024。", ["ORD-20261023"]),
+    ("改查另一单，刚才查的是 ORD-20261024，新订单号是 ORD-20261023。", ["ORD-20261023"]),
+    ("从 ORD-20261024 改查 ORD-20261023 或 ORD-20261025", []),
+    ("从 ORD-20261024 改查 ORD-20261023 或 ORD-20261025-01", []),
+    ("从 ORD-20261024 改查 XORD-20261023", []),
+    ("从 ORD-20261024 改查 ORD－20261023", []),
+    ("请对比 ORD-20261024 和 ORD-20261023 的流水", ["ORD-20261024", "ORD-20261023"]),
+    ("订单 ORD-20261024 已处理，现在改查登录 401", ["ORD-20261024"]),
+])
+def test_order_extraction_accepts_complete_identifiers_in_message_order(message, expected):
+    recognizer = IntentRecognizer.__new__(IntentRecognizer)
+    assert recognizer._extract_entities(message)["order_id"] == expected
+
+
+def test_bare_order_switch_clears_previous_amount_date_and_sources_across_turns():
+    recognizer = IntentRecognizer.__new__(IntentRecognizer)
+
+    def turn(state, message, request_id):
+        return merge_state(state, recognizer._extract_entities(message), "billing", message, request_id)
+
+    initial = turn({}, "订单 ORD-20261024 昨天支付了199元", "first")
+    assert initial["entities"]["amount"] == ["199元"]
+    assert initial["entities"]["date"] == ["昨天"]
+    switched = turn(initial, "改查 ORD-20261025 的流水", "second")
+    followup = turn(switched, "这笔账单的流水是什么？", "third")
+    assert followup["entities"]["order_id"] == ["ORD-20261025"]
+    assert followup["entities"]["amount"] == []
+    assert followup["entities"]["date"] == []
+    assert followup["sources"] == {"order_id": "second"}
+
+
+def test_same_sandbox_order_keeps_fields_from_legacy_lowercase_state():
+    previous = {"domain": "commerce", "entities": {"order_id": ["ord-20261024"], "amount": ["199元"]},
+                "sources": {"order_id": "first", "amount": "first"}}
+    message = "查订单 ORD-20261024 的流水"
+    entities = IntentRecognizer.__new__(IntentRecognizer)._extract_entities(message)
+    current = merge_state(previous, entities, "billing", message, "second")
+    assert current["entities"]["order_id"] == ["ORD-20261024"]
+    assert current["entities"]["amount"] == ["199元"]
+    assert current["sources"]["amount"] == "first"
+
+
 @pytest.mark.parametrize('message,expected',[
  ('纠正：现在改为订单22222，之前的99元不属于这笔订单。', []),
  ('金额不是99元，是199元。', ['199元']),

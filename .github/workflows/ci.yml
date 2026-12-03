@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, showcase/servicepilot-internship]
   pull_request:
 
 permissions:

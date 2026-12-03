@@ -2,6 +2,7 @@
 import asyncio
 import logging
 from contextlib import asynccontextmanager
+from uuid import uuid4
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +39,8 @@ class KeyedLocks:
 async def redis_lease(client, key, wait_s=30, lease_s=120):
     """跨进程互斥；续租失败取消持有者，避免失去锁后继续写入。"""
     lock = client.lock(key, timeout=lease_s, blocking_timeout=wait_s, thread_local=False)
-    if not await lock.acquire():
+    token = uuid4().hex
+    if not await lock.acquire(token=token):
         raise ConversationBusyError("当前会话正在处理请求，请稍后重试")
     owner = asyncio.current_task()
     lost = False
@@ -58,7 +60,7 @@ async def redis_lease(client, key, wait_s=30, lease_s=120):
 
     renewal = asyncio.create_task(renew())
     try:
-        yield
+        yield token
     except asyncio.CancelledError:
         if lost:
             raise LeaseLostError("会话锁已失效，本次请求已中止") from None

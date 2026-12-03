@@ -17,6 +17,7 @@ import json
 import logging
 import os
 import threading
+from uuid import uuid4
 from typing import Any, Callable, Dict, List, Optional
 
 import chromadb
@@ -25,9 +26,13 @@ from tooling.knowledge_chunks import (
 )
 from tooling.lexical_index import LexicalIndex
 from tooling.retrieval_ranking import RetrievalRanking
-from core.env import env_bool, env_value
+from core.env import env_bool, is_production
+from core.concurrency import LeaseLostError
 from core.storage_health import ChromaHealthProbe
-from tooling.knowledge_documents import KnowledgeDocuments
+from tooling.knowledge_documents import (
+    KnowledgeDocuments, chunk_storage_id, published_chunk, published_rows, valid_digest,
+)
+from tooling.knowledge_publications import PublicationJournal, active_publication
 
 logger = logging.getLogger(__name__)
 _UNSET = object()
@@ -59,6 +64,7 @@ class KnowledgeBase(RetrievalRanking, KnowledgeDocuments):
         self._revision_provider = revision_provider
         self._lexical_candidate_limit = lexical_candidate_limit
         self._lexical_index: Optional[LexicalIndex] = None
+        self._published_count: Optional[tuple[str, int]] = None
         self._use_server = False
         try:
             # HttpClient 默认也会初始化 ChromaDB telemetry；显式关闭避免 posthog 兼容性错误日志。
@@ -71,8 +77,7 @@ class KnowledgeBase(RetrievalRanking, KnowledgeDocuments):
             self._use_server = True
             logger.info(f"知识库 ChromaDB 已连接: {chroma_host}:{chroma_port}")
         except Exception as ex:
-            env = (env_value("SERVICEPILOT_ENV", "development") or "development").lower()
-            if env == "production":
+            if is_production():
                 raise RuntimeError("生产环境知识库 ChromaDB 不可用，禁止切换到本地库") from ex
             logger.info(f"知识库 ChromaDB 服务不可用，使用本地模式: {chroma_path}")
             self._client = chromadb.PersistentClient(
@@ -86,6 +91,9 @@ class KnowledgeBase(RetrievalRanking, KnowledgeDocuments):
             name=self.COLLECTION_NAME,
             metadata={"description": "ServicePilot RAG 知识库", "hnsw:space": "cosine"},
         )
+        self._journal = PublicationJournal(self._client.get_or_create_collection(
+            name=f"{self.COLLECTION_NAME}_publications", embedding_function=None,
+        ))
         self._health_probe = ChromaHealthProbe(
             self._collection, host=chroma_host if self._use_server else None, port=chroma_port,
             api_path=self._client.get_settings().chroma_server_api_default_path if self._use_server else '/api/v2',
@@ -93,9 +101,16 @@ class KnowledgeBase(RetrievalRanking, KnowledgeDocuments):
 
         # 如果知识库为空，导入默认文档
         seed_demo = env_bool("SERVICEPILOT_SEED_DEMO_DOCS", True)
-        env = (env_value("SERVICEPILOT_ENV", "development") or "development").lower()
-        if env != "production" and seed_demo and self._collection.count() == 0:
-            self._load_default_docs()
+        if not is_production() and seed_demo and self._collection.count() == 0:
+            seed = self._journal.begin_initial_seed()
+            if seed is not None:
+                token = active_publication.set(seed)
+                try:
+                    self._load_default_docs()
+                except LeaseLostError:
+                    logger.info("已有其他知识库变更，停止自动导入示例")
+                finally:
+                    active_publication.reset(token)
 
     # ── 文档管理 ──────────────────────────────────────────────────────────────
 
@@ -121,16 +136,25 @@ class KnowledgeBase(RetrievalRanking, KnowledgeDocuments):
             identity = document_identity(title, explicit_id, strategy=strategy)
             prepared[identity] = (title, content, strategy)
 
+        # Reject the entire input before any existing publication is replaced.
+        plans = []
+        for identity, (title, content, strategy) in prepared.items():
+            chunks = self._chunk_text(content, strategy=strategy)
+            if not chunks:
+                raise ValueError("文档没有可导入的片段")
+            plans.append((identity, title, content_version(content), strategy, chunks))
         count = 0
         with self._write_lock:
             try:
-                for identity, (title, content, strategy) in prepared.items():
+                write = self._publication_write()
+                for identity, title, version, strategy, chunks in plans:
                     document_id = content_version(identity)
-                    chunks = self._chunk_text(content, strategy=strategy)
-                    version = content_version(content)
-                    ids = [f"{document_id}:{i}" for i in range(len(chunks))]
+                    publication = content_version(json.dumps([title, version, chunks], ensure_ascii=False))
+                    edition = uuid4().hex
+                    ids = [chunk_storage_id(document_id, publication, i, edition) for i in range(len(chunks))]
                     existing = self._collection.get(where={"document_id": document_id}, include=["metadatas"])
                     old_ids = set(existing["ids"])
+                    legacy_ids = set()
                     if strategy == LEGACY_CHUNKING:
                         # 旧片段只归入 legacy 命名空间，并且必须能验证归属。
                         kind, value = json.loads(identity)
@@ -138,27 +162,77 @@ class KnowledgeBase(RetrievalRanking, KnowledgeDocuments):
                         if not explicit or not value.startswith("title:"):
                             legacy_id = content_version(value if explicit else f"title:{title}")
                             previous = self._collection.get(where={"document_id": legacy_id}, include=["metadatas"])
-                            old_ids.update(i for i, meta in zip(previous["ids"], previous["metadatas"])
+                            legacy_ids.update(i for i, meta in zip(previous["ids"], previous["metadatas"])
                                            if meta and meta.get("title") == title
                                            and meta.get("chunk_strategy", LEGACY_CHUNKING) == LEGACY_CHUNKING)
                         if not explicit:
                             # 兼容旧版只有 title/chunk_index 元数据的片段。
                             legacy = self._collection.get(where={"title": title}, include=["metadatas"])
-                            old_ids.update(i for i, meta in zip(legacy["ids"], legacy["metadatas"])
+                            legacy_ids.update(i for i, meta in zip(legacy["ids"], legacy["metadatas"])
                                            if not (meta or {}).get("document_id"))
-                    self._collection.upsert(ids=ids, documents=chunks, metadatas=[
+                    metadata = [
                         {"title": title, "document_id": document_id, "version": version,
-                         "chunk_strategy": strategy, "chunk_index": i, "total_chunks": len(chunks)}
+                         "publication": publication, "chunk_strategy": strategy, "edition": edition,
+                         "chunk_index": i, "total_chunks": len(chunks)}
                         for i in range(len(chunks))
-                    ])
-                    stale = old_ids - set(ids)
-                    if stale:
-                        self._collection.delete(ids=list(stale))
+                    ]
+                    # Every chunk, including chunk zero, is private to this edition until the
+                    # journal accepts the writer's exact successor slot.
+                    batch_size = self._mutation_batch_size()
+                    for start in range(0, len(chunks), batch_size):
+                        page = slice(start, start + batch_size)
+                        self._collection.upsert(ids=ids[page], documents=chunks[page], metadatas=metadata[page])
+                    if legacy_ids:
+                        aliases = sorted(legacy_ids)
+                        for start in range(0, len(aliases), batch_size):
+                            batch = aliases[start:start + batch_size]
+                            self._collection.update(ids=batch, metadatas=[{"superseded_by": document_id} for _ in batch])
+                    try:
+                        write.publish(dict(document_id=document_id, edition=edition, publication=publication,
+                                           version=version, total_chunks=len(chunks), title_hash=content_version(title)))
+                    except LeaseLostError:
+                        # A confirmed loser owns only its private staging IDs. Never
+                        # clean up a previous publication or a newer worker's rows.
+                        try:
+                            self._delete_chunks(ids)
+                        except Exception as ex:
+                            logger.warning("暂存片段清理失败，下次导入时重试: %s", type(ex).__name__)
+                        raise
+                    stale = (old_ids - set(ids)) | legacy_ids
+                    self._delete_chunks(stale)
                     count += len(chunks)
             finally:
                 self._invalidate_lexical_index()
         logger.info("知识库写入 %s 个文档片段", count)
         return count
+
+    def _publication_write(self):
+        journal = self._journal
+        write = active_publication.get()
+        if write is not None and write.journal is journal:
+            return write
+        return journal.begin()
+
+    def _mutation_batch_size(self):
+        client = getattr(self, "_client", None)
+        maximum = client.get_max_batch_size() if client is not None else self._INDEX_SCAN_BATCH
+        return min(maximum, self._INDEX_SCAN_BATCH)
+
+    def _delete_chunks(self, ids):
+        ids = sorted(ids)
+        if ids:
+            size = self._mutation_batch_size()
+            for start in range(0, len(ids), size):
+                self._collection.delete(ids=ids[start:start + size])
+
+    def _journal_heads(self, rows, *, document_ids=()):
+        journal = getattr(self, "_journal", None)
+        if journal is None:
+            return {}
+        identities = set(document_ids)
+        identities.update(key for _, m, _ in rows for key in (m.get("document_id"), m.get("superseded_by"))
+                          if valid_digest(key))
+        return journal.heads(identities)
 
     async def add_documents_async(self, documents: List[Dict[str, str]]) -> int:
         """异步导入文档；ChromaDB 客户端为同步实现，因此放入线程池执行。"""
@@ -174,6 +248,7 @@ class KnowledgeBase(RetrievalRanking, KnowledgeDocuments):
     def _invalidate_lexical_index(self) -> None:
         with self._get_index_lock():
             self._lexical_index = None
+            self._published_count = None
 
     def _resolve_sync_revision(self) -> Optional[str]:
         provider = getattr(self, "_revision_provider", None)
@@ -203,28 +278,29 @@ class KnowledgeBase(RetrievalRanking, KnowledgeDocuments):
             return None
         return value if isinstance(value, str) and value and not value.startswith("dirty:") else None
 
-    def _scan_collection_rows(self) -> List[tuple]:
+    def _scan_collection_rows(self, *, content=True) -> List[tuple]:
         rows: List[tuple] = []
         offset = 0
         seen_ids: set[str] = set()
+        include = ["metadatas", "documents"] if content else ["metadatas"]
         while True:
             try:
                 batch = self._collection.get(
-                    include=["documents", "metadatas"],
+                    include=include,
                     limit=self._INDEX_SCAN_BATCH,
                     offset=offset,
                 )
             except TypeError:
                 if offset > 0:
                     break
-                batch = self._collection.get(include=["documents", "metadatas"])
+                batch = self._collection.get(include=include)
                 ids = batch.get("ids") or []
                 docs = batch.get("documents") or []
                 metas = batch.get("metadatas") or []
                 for idx, sid in enumerate(ids):
                     if sid not in seen_ids:
                         seen_ids.add(sid)
-                        rows.append((sid, docs[idx] if idx < len(docs) else "", metas[idx] if idx < len(metas) else {}))
+                        rows.append((sid, (metas[idx] or {}) if idx < len(metas) else {}, docs[idx] if idx < len(docs) else None))
                 break
             ids = batch.get("ids") or []
             docs = batch.get("documents") or []
@@ -233,12 +309,12 @@ class KnowledgeBase(RetrievalRanking, KnowledgeDocuments):
             for idx, sid in enumerate(ids):
                 if sid not in seen_ids:
                     seen_ids.add(sid)
-                    rows.append((sid, docs[idx] if idx < len(docs) else "", metas[idx] if idx < len(metas) else {}))
+                    rows.append((sid, (metas[idx] or {}) if idx < len(metas) else {}, docs[idx] if idx < len(docs) else None))
                     added += 1
             if len(ids) < self._INDEX_SCAN_BATCH or added == 0:
                 break
             offset += len(ids)
-        return rows
+        return published_rows(rows, self._journal_heads(rows))
 
     def _sync_lexical_index(self, revision: str) -> LexicalIndex:
         with self._get_index_lock():
@@ -246,19 +322,81 @@ class KnowledgeBase(RetrievalRanking, KnowledgeDocuments):
             if current is not None and current.revision == revision:
                 return current
             rows = self._scan_collection_rows()
-            rebuilt = LexicalIndex.build(revision, rows, previous=current)
+            rebuilt = LexicalIndex.build(revision, ((sid, doc, meta) for sid, meta, doc in rows), previous=current)
             self._lexical_index = rebuilt
             return rebuilt
 
-    def _fetch_by_ids(self, ids: List[str]) -> tuple[List[str], List[Dict[str, Any]]]:
-        documents: List[str] = []
-        metadatas: List[Dict[str, Any]] = []
+    def _fetch_by_ids(self, ids, *, content=True):
+        rows = []
         for start in range(0, len(ids), self._INDEX_SCAN_BATCH):
             batch_ids = ids[start:start + self._INDEX_SCAN_BATCH]
-            batch = self._collection.get(ids=batch_ids, include=["documents", "metadatas"])
-            documents.extend(batch.get("documents") or [])
-            metadatas.extend(batch.get("metadatas") or [])
-        return documents, metadatas
+            batch = self._collection.get(ids=batch_ids, include=["documents", "metadatas"] if content else ["metadatas"])
+            rows.extend(zip(batch["ids"], batch["metadatas"], batch["documents"] if content else [None] * len(batch["ids"])))
+        return rows
+
+    def _published_search_rows(self, rows):
+        # Vector and lexical reads can straddle a publication or deletion. Check one
+        # current head per document after both reads. Recheck unversioned legacy IDs
+        # themselves: migration can remove them before publishing a replacement.
+        lookup = set()
+        for sid, meta, _ in rows:
+            if meta.get("superseded_by"):
+                lookup.add(f'{meta["superseded_by"]}:0')
+            if valid_digest(meta.get("document_id")):
+                lookup.add(f'{meta["document_id"]}:0')
+            elif sid:
+                lookup.add(sid)
+        current = {sid: m for sid, m, _ in self._fetch_by_ids(sorted(lookup), content=False)}
+        current.update({f"{doc}:0": head for doc, head in self._journal_heads(rows).items()})
+        visible = []
+        for sid, meta, item in rows:
+            document_id = meta.get("document_id")
+            if meta.get("superseded_by") and f'{meta["superseded_by"]}:0' in current:
+                continue
+            if valid_digest(document_id):
+                head = current.get(f"{document_id}:0")
+                if not published_chunk(sid, meta, head) or meta.get("superseded_by") != head.get("superseded_by"):
+                    continue
+            elif sid and (sid not in current or (current[sid] or {}) != meta):
+                continue
+            visible.append(item)
+        return visible
+
+    @staticmethod
+    def _search_row(sid, meta, text):
+        meta = meta or {}
+        doc, version, index = meta.get("document_id", ""), meta.get("version", ""), meta.get("chunk_index", 0)
+        if not sid and valid_digest(doc):
+            sid = chunk_storage_id(doc, meta.get("publication"), index, meta.get("edition"))
+        item = {"title": meta.get("title", ""), "content": text, "chunk": index,
+                "document_id": doc, "version": version, "chunk_id": evidence_id(doc, version, index)}
+        return sid, meta, item
+
+    def _vector_rows(self, query, limit):
+        result = self._collection.query(query_texts=[query], n_results=limit)
+        docs = (result.get("documents") or [[]])[0]
+        if not docs:
+            return []
+        ids = (result.get("ids") or [[None] * len(docs)])[0]
+        rows = []
+        for sid, meta, text, distance in zip(ids, result["metadatas"][0], docs, result["distances"][0]):
+            row = self._search_row(sid, meta, text)
+            row[2]["score"] = round(max(0.0, min(1.0, 1.0 - float(distance))), 4)
+            rows.append(row)
+        return rows
+
+    def _lexical_rows(self, query, terms, revision, limit, vector_ids):
+        if revision is not None:
+            index = self._sync_lexical_index(revision)
+            ids = [sid for sid in index.query_candidates(query, limit=limit) if sid not in vector_ids]
+            return self._fetch_by_ids(ids)
+        clauses = [{"$contains": term} for term in terms]
+        result = self._collection.get(
+            where_document=clauses[0] if len(clauses) == 1 else {"$or": clauses},
+            include=["documents", "metadatas"],
+        )
+        docs = result.get("documents") or []
+        return zip(result.get("ids") or [None] * len(docs), result.get("metadatas") or [], docs)
 
     def search(
         self,
@@ -278,83 +416,42 @@ class KnowledgeBase(RetrievalRanking, KnowledgeDocuments):
         count = self._collection.count()
         if not count:
             return []
-        resolved_revision = self._resolve_sync_revision() if revision is _UNSET else revision
-        if not isinstance(resolved_revision, str) or not resolved_revision or resolved_revision.startswith("dirty:"):
-            resolved_revision = None
-        results = self._collection.query(
-            query_texts=[query],
-            n_results=min(max(20, top_k * 3), count),
-        )
+        resolved = self._resolve_sync_revision() if revision is _UNSET else revision
+        if not isinstance(resolved, str) or not resolved or resolved.startswith("dirty:"):
+            resolved = None
 
-        items = []
-        vector_storage_ids: set[str] = set()
-        if results["documents"] and results["documents"][0]:
-            raw_ids = results.get("ids")
-            vec_ids = raw_ids[0] if isinstance(raw_ids, list) and raw_ids else []
-            for idx, (doc, meta, dist) in enumerate(zip(
-                results["documents"][0],
-                results["metadatas"][0],
-                results["distances"][0],
-            )):
-                meta = meta or {}
-                sid = vec_ids[idx] if idx < len(vec_ids) else None
-                if not sid and meta.get("document_id"):
-                    sid = f"{meta.get('document_id')}:{meta.get('chunk_index', 0)}"
-                if sid:
-                    vector_storage_ids.add(sid)
-                items.append({
-                    "title":    meta.get("title", ""),
-                    "content":  doc,
-                    "score":    round(max(0.0, min(1.0, 1.0 - float(dist))), 4),  # ChromaDB 返回距离，转为有界相似度
-                    "chunk":    meta.get("chunk_index", 0),
-                    "document_id": meta.get("document_id", ""),
-                    "version": meta.get("version", ""),
-                    "chunk_id": evidence_id(meta.get("document_id", ""), meta.get("version", ""), meta.get("chunk_index", 0)),
-                })
-
-        if len(items) <= 1 and count <= 1:
-            return items[:top_k]
-        # 独立词面召回，补充未进入向量候选的中文术语和错误码。
+        target = min(max(20, top_k * 3), count)
+        window = target
+        vector_rows = self._vector_rows(query, window)
         terms = list(dict.fromkeys(self._search_terms(query)))[:64]
-        if not terms:
-            return items[:top_k]
-
-        lexical_docs: List[str] = []
-        lexical_metas: List[Dict[str, Any]] = []
-        if resolved_revision is not None:
+        use_hybrid = count > 1 and bool(terms)
+        lexical_rows = []
+        if use_hybrid:
+            cap = lexical_limit if lexical_limit is not None else getattr(self, "_lexical_candidate_limit", None)
+            if cap is None:
+                cap = max(200, top_k * 20)
             try:
-                index = self._sync_lexical_index(resolved_revision)
-                default_cap = getattr(self, "_lexical_candidate_limit", None)
-                cand_limit = lexical_limit if lexical_limit is not None else (
-                    default_cap if default_cap is not None else max(200, top_k * 20)
-                )
-                lexical_ids = index.query_candidates(query, limit=cand_limit)
-                missing_ids = [sid for sid in lexical_ids if sid not in vector_storage_ids]
-                if missing_ids:
-                    lexical_docs, lexical_metas = self._fetch_by_ids(missing_ids)
-            except Exception as ex:
-                logger.warning("词面索引或补读不可用，保留向量结果: %s", type(ex).__name__)
-                return items[:top_k]
-        else:
-            try:
-                clauses = [{"$contains": term} for term in terms]
-                lexical = self._collection.get(
-                    where_document=clauses[0] if len(clauses) == 1 else {"$or": clauses},
-                    include=["documents", "metadatas"],
-                )
-                lexical_docs = lexical.get("documents") or []
-                lexical_metas = lexical.get("metadatas") or []
+                raw = self._lexical_rows(query, terms, resolved, cap, {sid for sid, _, _ in vector_rows})
+                lexical_rows = [self._search_row(sid, meta, text) for sid, meta, text in raw]
             except Exception as ex:
                 logger.warning("词面召回不可用，保留向量结果: %s", type(ex).__name__)
-                return items[:top_k]
+                use_hybrid = False
 
-        candidates = {(item["document_id"], item["title"], item["chunk"], item["content"]): item for item in items}
-        for text, meta in zip(lexical_docs, lexical_metas):
-            meta = meta or {}
-            key = (meta.get("document_id", ""), meta.get("title", ""), meta.get("chunk_index", 0), text)
-            candidates.setdefault(key, {"title": key[1], "content": text, "chunk": key[2],
-                                        "document_id": key[0], "version": meta.get("version", ""),
-                                        "chunk_id": evidence_id(key[0], meta.get("version", ""), key[2])})
+        while True:
+            visible = self._published_search_rows(vector_rows + lexical_rows)
+            items = [item for item in visible if "score" in item]
+            if len(items) >= target or len(vector_rows) < window or window >= count:
+                break
+            # Retired rows left by an interrupted cleanup can fill Chroma's
+            # nearest-N window. Expand only while they displace published hits.
+            window = min(count, 2 * window)
+            vector_rows = self._vector_rows(query, window)
+        if not use_hybrid:
+            return items[:top_k]
+        candidates = {}
+        for item in visible:
+            key = (item["document_id"], item["title"], item["chunk"], item["content"])
+            candidates.setdefault(key, item)
         return self._hybrid_rank(query, list(candidates.values()), items)[:top_k]
 
     async def search_async(self, query: str, top_k: int = 5) -> List[Dict[str, Any]]:
@@ -371,11 +468,31 @@ class KnowledgeBase(RetrievalRanking, KnowledgeDocuments):
 
     @property
     def doc_count(self) -> int:
-        return self._collection.count()
+        return len(self._scan_collection_rows(content=False))
+
+    def _count_for_revision(self, revision: Optional[str]) -> int:
+        if revision is None:
+            return self.doc_count
+        with self._get_index_lock():
+            cached = getattr(self, "_published_count", None)
+            if cached is not None and cached[0] == revision:
+                return cached[1]
+            count = self.doc_count
+            self._published_count = (revision, count)
+            return count
 
     async def doc_count_async(self) -> int:
-        """异步获取文档片段数量。"""
-        return await asyncio.to_thread(self._collection.count)
+        """只在共享知识版本稳定时复用已发布片段数。"""
+        revision = await self._resolve_async_revision()
+        if revision is not None:
+            cached = getattr(self, "_published_count", None)
+            if cached is not None and cached[0] == revision:
+                return cached[1]
+        count = await asyncio.to_thread(self._count_for_revision, revision)
+        if revision is not None and await self._resolve_async_revision() != revision:
+            # A publication crossed the paged scan. Read current rows again.
+            return await asyncio.to_thread(lambda: self.doc_count)
+        return count
 
     async def check_health(self) -> bool:
         return await self._health_probe.check()

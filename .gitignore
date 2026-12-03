@@ -1,4 +1,4 @@
-# Documentation policy: basic READMEs and runtime Skills only
+# Documentation policy: allow only selected READMEs, engineering notes, and runtime Skills
 *.md
 *.MD
 !README.md
@@ -7,7 +7,11 @@
 !/backend/README.md
 !/frontend/README.md
 !/AGENTS.md
+!/docs/ENGINEERING_NOTES.md
 !backend/skills/**/SKILL.md
+!/docs/demo/README.md
+!/docs/evaluation/*.md
+!/docs/benchmarks/README.md
 # Credentials and local configuration
 .env
 .env.*
@@ -16,6 +20,7 @@
 *.key
 *.token
 # Generated files and local environments
+/graphify-out/
 **/__pycache__/
 *.py[cod]
 **/.venv*/

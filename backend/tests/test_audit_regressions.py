@@ -112,9 +112,10 @@ def test_read_only_rejects_write_and_unspecified_tools():
     asyncio.run(run())
 
 
-def test_access_tokens_bind_identity_and_production_fails_closed(monkeypatch):
+@pytest.mark.parametrize("environment", ["production", " Production ", "PRODUCTION"])
+def test_access_tokens_bind_identity_and_production_fails_closed(monkeypatch, environment):
     monkeypatch.delenv('ZHIYING_API_TOKENS',raising=False)
-    monkeypatch.setenv('ZHIYING_ENV','production')
+    monkeypatch.setenv('ZHIYING_ENV', environment)
     with pytest.raises(ValueError): identity('')
     token = 'test-token-with-at-least-24-characters'
     monkeypatch.setenv('ZHIYING_API_TOKENS',json.dumps({token:{'user_id':'u1','role':'user'}}))

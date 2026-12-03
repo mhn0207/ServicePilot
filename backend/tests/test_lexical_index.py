@@ -8,6 +8,7 @@ import pytest
 from core.knowledge_revision import KnowledgeRevision
 from tooling.knowledge_base import KnowledgeBase
 from tooling.lexical_index import LexicalIndex
+from tests.knowledge_journal_fixture import journal_for
 
 
 class IndexedCollection:
@@ -20,6 +21,10 @@ class IndexedCollection:
     def upsert(self, ids, documents, metadatas):
         for sid, doc, meta in zip(ids, documents, metadatas):
             self.rows[sid] = (doc, dict(meta))
+
+    def update(self, ids, metadatas):
+        for sid, patch in zip(ids, metadatas):
+            self.rows[sid][1].update(patch)
 
     def delete(self, ids):
         for sid in ids:
@@ -39,7 +44,7 @@ class IndexedCollection:
         }
 
     def get(self, ids=None, where=None, where_document=None, include=None, limit=None, offset=None):
-        self.get_calls.append({"ids": ids, "where": where, "where_document": where_document, "limit": limit, "offset": offset})
+        self.get_calls.append({"ids": ids, "include": include, "where": where, "where_document": where_document, "limit": limit, "offset": offset})
         items = list(self.rows.items())
         if ids is not None:
             id_set = set(ids)
@@ -68,10 +73,160 @@ def make_kb(collection, revision_provider=None, lexical_candidate_limit=None):
     kb._write_lock = threading.RLock()
     kb._index_lock = threading.RLock()
     kb._collection = collection
+    kb._journal = journal_for(collection)
     kb._revision_provider = revision_provider
     kb._lexical_candidate_limit = lexical_candidate_limit
     kb._lexical_index = None
     return kb
+
+
+@pytest.mark.asyncio
+async def test_visible_count_cache_tracks_shared_and_dirty_revisions():
+    revision = "first"
+    collection = IndexedCollection()
+    reader = make_kb(collection, lambda: revision)
+    writer = make_kb(collection)
+    writer.add_documents([{"title": "A", "content": "one"}])
+    collection.get_calls.clear()
+    assert await reader.doc_count_async() == await reader.doc_count_async() == 1
+    assert len(collection.get_calls) == 1
+    revision = "dirty:interrupted"
+    writer.add_documents([{"title": "B", "content": "two"}])
+    assert await reader.doc_count_async() == 2
+    writer.add_documents([{"title": "C", "content": "three"}])
+    assert await reader.doc_count_async() == 3
+    revision = "second"
+    assert await reader.doc_count_async() == 3
+    reader.add_documents([{"title": "D", "content": "four"}])
+    assert await reader.doc_count_async() == 4
+
+
+@pytest.mark.asyncio
+async def test_visible_count_rechecks_a_publication_during_the_scan(monkeypatch):
+    revision = "first"
+    kb = make_kb(IndexedCollection(), lambda: revision)
+    original_scan = kb._scan_collection_rows
+
+    def publish_after_scan(*, content):
+        nonlocal revision
+        rows = original_scan(content=content)
+        if revision == "first":
+            revision = "second"
+            kb._collection.upsert(["legacy"], ["条款"], [{"title": "资料"}])
+        return rows
+
+    monkeypatch.setattr(kb, "_scan_collection_rows", publish_after_scan)
+    assert await kb.doc_count_async() == 1
+    assert await kb.doc_count_async() == 1
+
+
+@pytest.mark.parametrize("revision", [None, "fresh-index"])
+def test_failed_cleanup_exposes_only_published_version_after_restart(monkeypatch, revision):
+    collection = IndexedCollection()
+    writer = make_kb(collection)
+    old = {"title": "policy", "content": "OLD " * 3500}
+    new = {"title": "policy", "content": "NEW policy"}
+    writer.add_documents([old])
+    def fail_cleanup(**kwargs):
+        raise OSError("cleanup")
+    with monkeypatch.context() as m:
+        m.setattr(collection, "delete", fail_cleanup)
+        with pytest.raises(OSError, match="cleanup"):
+            writer.add_documents([new])
+    reader = make_kb(collection)
+    detail = reader.list_documents()["documents"][0]
+    assert len(collection.rows) > 20 and reader.doc_count == detail["chunk_count"] == 1
+    assert reader.get_document(detail["document_id"])["chunks"][0]["content"] == new["content"]
+    for query in ("!", "OLD policy"):
+        hits = reader.search(query, top_k=3, revision=revision)
+        assert [hit["content"] for hit in hits] == [new["content"]]
+        assert hits[0]["version"] == detail["content_version"]
+    assert reader.add_documents([new]) == 1
+    assert len(collection.rows) == 1
+
+
+def test_failed_first_publication_keeps_staged_chunks_hidden_until_retry(monkeypatch):
+    collection = IndexedCollection()
+    writer = make_kb(collection)
+    append = writer._journal.append
+    def fail_head(previous, metadata):
+        if metadata.get("document_id"):
+            raise OSError("head")
+        return append(previous, metadata)
+    with monkeypatch.context() as m:
+        m.setattr(writer._journal, "append", fail_head)
+        with pytest.raises(OSError, match="head"):
+            writer.add_documents([{"title": "policy", "content": "STAGED " * 200}])
+    reader = make_kb(collection)
+    assert collection.count() > 0 and reader.doc_count == 0
+    assert reader.list_documents() == {"documents": [], "unmanaged_chunks": []}
+    assert reader.search("STAGED", revision="clean") == []
+    reader.add_documents([{"title": "policy", "content": "committed"}])
+    assert reader.doc_count == collection.count() == 1
+
+
+def test_reader_rechecks_head_when_publication_splits_vector_and_lexical_reads(monkeypatch):
+    collection = IndexedCollection()
+    writer, reader = make_kb(collection), make_kb(collection)
+    writer.add_documents([{"title": "policy", "content": "rule OLD"}, {"title": "other", "content": "other"}])
+    get = collection.get
+    def publish_before_lexical(**kwargs):
+        if kwargs.get("where_document"):
+            monkeypatch.setattr(collection, "get", get)
+            writer.add_documents([{"title": "policy", "content": "rule NEW"}])
+        return get(**kwargs)
+    monkeypatch.setattr(collection, "get", publish_before_lexical)
+    assert [hit["content"] for hit in reader.search("rule", top_k=1)] == ["rule NEW"]
+
+
+@pytest.mark.parametrize("anonymous", [True, False])
+def test_legacy_migration_survives_failed_publication_and_failed_cleanup(monkeypatch, anonymous):
+    from tooling.knowledge_chunks import content_version
+    col = IndexedCollection()
+    writer = make_kb(col)
+    old_doc = content_version("title:policy")
+    old_id = "legacy" if anonymous else f"{old_doc}:0"
+    old_meta = {"title": "policy", "chunk_index": 0, "total_chunks": 1}
+    if not anonymous:
+        old_meta.update(document_id=old_doc, version=content_version("rule OLD"))
+    col.upsert([old_id], ["rule OLD"], [old_meta])
+    new = {"title": "policy", "content": "rule NEW"}
+    def fail(**kw):
+        raise OSError("storage")
+    with monkeypatch.context() as m:
+        m.setattr(col, "upsert", fail)
+        with pytest.raises(OSError):
+            writer.add_documents([new])
+    assert [h["content"] for h in make_kb(col).search("rule")] == ["rule OLD"]
+    with monkeypatch.context() as m:
+        m.setattr(col, "delete", fail)
+        with pytest.raises(OSError):
+            writer.add_documents([new])
+    reader = make_kb(col)
+    assert col.count() == 2 and reader.doc_count == 1
+    assert [h["content"] for h in reader.search("rule")] == ["rule NEW"]
+    listing = reader.list_documents()
+    assert not listing["unmanaged_chunks"] and len(listing["documents"]) == 1
+    new_doc = listing["documents"][0]
+    if not anonymous:
+        with pytest.raises(LookupError):
+            reader.get_document(old_doc)
+    assert reader.delete_document(new_doc["document_id"], new_doc["version"]) == 1
+    assert reader.search("rule") == [] and col.count() == 0
+
+
+def test_mixed_legacy_versions_remain_read_only_and_retired_text_is_hidden():
+    from tooling.knowledge_chunks import content_version
+    col = IndexedCollection()
+    doc = content_version("legacy-doc")
+    head = {"title": "policy", "document_id": doc, "chunk_index": 0, "total_chunks": 1,
+            "version": content_version("rule NEW")}
+    tail = dict(head, chunk_index=1, total_chunks=2, version=content_version("rule OLD"))
+    col.upsert([f"{doc}:0", f"{doc}:1"], ["rule NEW", "rule OLD"], [head, tail])
+    reader = make_kb(col)
+    assert [h["content"] for h in reader.search("rule")] == ["rule NEW"]
+    detail = reader.get_document(doc)
+    assert not detail["deletable"] and [c["content"] for c in detail["chunks"]] == ["rule NEW"]
 
 
 def test_lexical_index_incremental_reuse_and_bm25_beats_200_cap():
@@ -118,7 +273,8 @@ async def test_cross_worker_index_sync_pagination_diff_and_delete(monkeypatch):
             await kb_a.add_documents_async(docs)
 
         target_doc_meta = next(d for d in kb_a.list_documents()["documents"] if d["title"] == "退款审核")
-        target_sid = f"{target_doc_meta['document_id']}:0"
+        target_sid = next(sid for sid, (_, m) in collection.rows.items()
+                          if m["document_id"] == target_doc_meta["document_id"])
 
         # Worker B 冷启动检索：分页重建索引 + 仅补读 missing_ids，不走 where_document。
         collection.get_calls.clear()
@@ -128,7 +284,7 @@ async def test_cross_worker_index_sync_pagination_diff_and_delete(monkeypatch):
         scan_calls = [c for c in collection.get_calls if c["offset"] is not None]
         assert len(scan_calls) >= 2  # 验证分页扫描确实跨了多页
         assert not any(c["where_document"] is not None for c in collection.get_calls)
-        id_reads = [c for c in collection.get_calls if c["ids"] is not None]
+        id_reads = [c for c in collection.get_calls if c["ids"] is not None and "documents" in c["include"]]
         assert len(id_reads) == 1
         assert id_reads[0]["ids"] == [target_sid]
 

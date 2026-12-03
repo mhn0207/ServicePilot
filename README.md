@@ -1,35 +1,41 @@
 # ServicePilot｜带工具调用与评测的企业客服 Agent
 
-[![CI](https://github.com/mhn0207/ServicePilot/actions/workflows/ci.yml/badge.svg)](https://github.com/mhn0207/ServicePilot/actions/workflows/ci.yml)
+[![CI](https://github.com/mhn0207/ServicePilot/actions/workflows/ci.yml/badge.svg?branch=showcase%2Fservicepilot-internship)](https://github.com/mhn0207/ServicePilot/actions/workflows/ci.yml?query=branch%3Ashowcase%2Fservicepilot-internship)
 
-ServicePilot 用 FastAPI、Vue、Redis 和 ChromaDB 处理技术排障与账单核验。单域请求由对应角色处理，明确的跨域请求并行调用技术与账单 Agent。系统记录工具参数和结果，用 Redis 会话回执处理重试。
+ServicePilot 用 FastAPI、Vue、Redis 和 ChromaDB 处理企业客服的技术排障与账单核验。技术与账单 Agent 可以并行处理同一条消息，客户可提交核验申请，审核员查看流水后作出决定，客户再查到结论。
 
-## 一条请求的真实验收
+## 三分钟体验
+
+| 想看什么 | 入口 |
+| --- | --- |
+| 一条 401 和疑似重复扣款请求怎样分流，断流后怎样找回原答复 | [约 38 秒工作台录屏](docs/demo/servicepilot.webm) · [无模型 Key 的本地演示](docs/demo/README.md) |
+| 单 Agent 和路由方案各在哪些问题上出错，分别用了多少 Token | [22 个中文留出案例、逐题结果和离线复算](docs/evaluation/README.md) |
+| 订单核验怎样避免重复写入，知识库增长怎样影响耗时 | [人工核验操作步骤](backend/README.md#账单沙盒演示) · [压测摘要与复跑命令](docs/benchmarks/README.md) |
+
+点工作台的「支付争议」会带上演示订单号 `ORD-20261024`。可以跟随请求编号查看分流、查证、重试和人工决定。省略订单号时，客户会收到补充单号的提示。演示使用固定模型响应和合成订单，真实模型对新问题的表现见中文评测。[项目来源](#演进说明-project-evolution)
+
+[![工作台中，两笔 199 元流水分别标为已入账和预授权冻结，右侧可见技术与账单分支](docs/demo/workbench.png)](docs/demo/servicepilot.webm)
+
+## 跟随一条客服请求
 
 > 登录时报 401，同时订单 ORD-20261024 疑似重复扣款，请分别说明如何处理。
 
 1. **技术分支**在知识库检索 401 证据，给出检查 Token 有效期、认证方式和请求环境的步骤。
 2. **账单分支**查 SQLite 沙盒订单。答复保留两条核实结果，`CHG-DEMO-01` 的 **199 元已入账**，`CHG-DEMO-02` 的 **199 元预授权冻结（未入账）**。
 3. **重发请求**时保留同一会话、消息和 `client_request_id`。接口返回原回执，会话历史仍只有一问一答。
+4. **提交人工核验**后，审核员通过独立身份读取流水、登记通过或驳回及原因。客户用核验单号或在原会话追问进度，可得到最新结论。沙盒只记录核验决定。
 
 [复跑这条案例](backend/README.md#最短真实验收) · [体验工作台账单沙盒](backend/README.md#账单沙盒演示)
 
 ## 评测结果
 
-| 评测 | 样本与运行方式 | 主要结果 |
-| --- | --- | --- |
-| [真实 API 并发压测](backend/README.md#真实-api-并发压测) | 经 Nginx 请求单个 FastAPI worker，模型为 `deepseek-flash`，1／4／8 并发共 72 轮 | 业务成功 **72/72**，预期工具断言 **108/108**。8 并发的 P95 **5.88 秒**，吞吐 **1.50 请求/秒** |
-| [词面倒排索引对照](backend/README.md#词面倒排索引对照) | 真实 ONNX 和 ChromaDB HTTP，5,000 片合成扩容池，4 并发 | 证据 Recall@3 **71.74% → 93.48%**，检索 P95 **1,134 → 604 ms**。120 和 1,000 片的同并发测试中，索引提高召回并增加 P95 |
-| [证据级检索](backend/README.md#检索证据) | 24 条中文固定结果，22 条有标注证据 | Hit@3 **27.27%**，证据 Recall@3 **25.00%**，MRR@3 **0.242**。固定结果故意包含漏召回和 1 次执行错误 |
-| [检索策略消融](backend/README.md#真实检索策略实测) | 20 题冻结验证集，真实 MiniLM ONNX，改写和重排调用 `deepseek-flash` | 纯向量 / 混合召回 MRR@3 **0.944 / 0.972**。重排优化后完整执行 **5/20 → 20/20**，P95 **20.92 秒 → 1.93 秒** |
-| [中文检索与候选池基准](backend/README.md#本地检索记录) | 短摘要、扩展池与 ChromaDB 回环 HTTP 基准 | 120 片扩展池 dev 中混合召回比纯向量多找回 **2/16** 题的证据。[历史词面候选基准](backend/README.md#业务词面候选基准)记录扩池后的截断和耗时 |
-| [成对回答与 Judge](backend/README.md#回答与系统验证) | 40 题英语 dev 固定回放，另取 2 道验证题调用真实模型 | 固定回放的事实覆盖两分支均为 **77/84**。真实复测 **4/4** 个答案生成，**8/8** 次 Judge 调用通过协议校验，**1/4** 个分支仍有断言支持度未决 |
-| [Agent 离线验收](backend/README.md#agent-与工作台) | 9 轮真实编排器，固定模型响应与模拟检索 | 角色覆盖 **9/9**，必需工具调用 **6/7**，返回证据 **4/7** |
-| [意图路由短路](backend/README.md#意图路由基准) | 19 个用例，真实本地向量与固定延迟模型替身 | 启用短路后每轮意图模型调用 **19 → 11**，路由错误保持 **0/19** |
-| [单 Agent 与多 Agent](backend/README.md#2026-11-25-docker-实测) | Docker 中用 `deepseek-flash` 调用真实 `POST /chat`，两组各 10 个用例、11 轮 | 复核后 **10/11 / 11/11**，工具断言均为 **15/15**。本次多 Agent 中位延迟从 **7.37 降至 5.51 秒**，供应商报告的输入和输出 Token 均更高 |
-| [Docker 与服务可靠性](backend/README.md#2026-11-24-docker-实测) | 真实 Redis、ChromaDB、SQLite 和 Nginx | 相同请求 ID 的 8 个并发请求只提交 **1 轮**，换会话再次确认只保留 **1 张核验单**。跨进程知识缓存 **5/5**，Nginx 上游换 IP 恢复 **5/5** |
+| 工程问题 | 可复查的观察 |
+| --- | --- |
+| 多角色是否更适合新工单？ | 12 月 2 日的真实模型对照包含 22 个新编场景，每组 24 轮。单 Agent／路由的自动通过轮次为 **16/24、9/24**，工具命中为 **18/26、10/26**。路由中位耗时较短。[逐题证据与离线复算](docs/evaluation/README.md) |
+| 重发会产生几次提交？ | 历史单进程 Docker 验收中，同一请求编号的 **8 次并发请求只提交 1 轮**。11 月 25 日另以 4 类合成工单短压，1／4／8 并发合计 72/72 轮业务成功。8 并发的 P95 为 5.88 秒。[并发摘要与边界](docs/benchmarks/README.md#聊天并发的历史测量) |
+| 倒排索引在哪些条件下值得用？ | 12 月 3 日用当前发布记录格式重测，5,000 片合成池、4 并发下，前三条证据的平均覆盖率从 71.74% 升至 93.48%，P95 从 3.62 秒降至 1.60 秒；120 和 1,000 片时 P95 反而增加。[三档规模与运行条件](docs/benchmarks/README.md) |
 
-结果来自维护者的本地报告。各项使用不同语料和运行方式，分母与边界见[实验明细](backend/README.md#数据与已有实验结论)。仓库评测命令生成的报告默认保存在 `backend/data/eval/`。
+固定替身可以重现丢回执、工具失败等工程边界。检索、重排、回答质量和工具编排的样本、分母、模型与运行日期见[后端实验明细](backend/README.md#数据与已有实验结论)。
 
 ## 工程实现
 
@@ -77,7 +83,7 @@ npm test
 npm run build
 ```
 
-以上命令在 PowerShell、macOS 和 Linux 下相同。推送到 `main` 及每个 Pull Request 会由 GitHub Actions 执行同一组检查（`.github/workflows/ci.yml`）；测试不读取 `.env`，不需要模型 Key。配置及验证范围见 [后端说明](backend/README.md)，前端开发见 [工作台说明](frontend/README.md)。
+以上命令在 PowerShell、macOS 和 Linux 下相同。推送到 `main`、展示分支及每个 Pull Request 会由 GitHub Actions 执行同一组检查（`.github/workflows/ci.yml`）；测试不读取 `.env`，不需要模型 Key。配置及验证范围见 [后端说明](backend/README.md)，前端开发见 [工作台说明](frontend/README.md)。
 
 ---
 
@@ -105,4 +111,12 @@ frontend/
 
 ## 演进说明 (Project Evolution)
 
-维护者：mhn。本项目为个人独立维护与演进的企业服务多 Agent 工程实践项目，早期基础框架参考自开源项目 [Biscuit-AI531/EchoMind](https://github.com/Biscuit-AI531/EchoMind)（初始整理基线 `b1adff4`），并在个人工作区（原内部代号 `ZhiYing`）上完成了多 Agent 角色契约重构、分布式会话租约与整轮事务提交、全链路阶段预算、混合检索版本化管理及四层离线/在线评测体系的深度改造，统一命名为 **ServicePilot**。整理时未在源工作区发现项目级 LICENSE / NOTICE，未擅自新增授权许可证；依赖组件按各自开源许可证使用。
+项目早期参考 [EchoMind](https://github.com/Biscuit-AI531/EchoMind)。仓库中可核对的早期整理提交为 [3151150](https://github.com/mhn0207/ServicePilot/commit/3151150)，其中已经包含多角色编排、意图识别、记忆和工具管理。旧整理记录里的 `b1adff4` 无法在本仓库解析，上游代码的逐文件来源与授权尚待确认。[许可证变更记录](https://github.com/mhn0207/ServicePilot/commit/dd89e96)
+
+| 可追踪的改造 | 提交依据 |
+| --- | --- |
+| mhn 维护的会话流式进度、请求回执与 SQLite 核验去重 | [聊天重试](https://github.com/mhn0207/ServicePilot/commit/a880a23) · [账单沙盒](https://github.com/mhn0207/ServicePilot/commit/eb5c271) |
+| mhn 维护的知识版本缓存、词面倒排索引和分层评测 | [共享缓存](https://github.com/mhn0207/ServicePilot/commit/6af0c4a) · [检索索引](https://github.com/mhn0207/ServicePilot/commit/0551342) · [离线编排评测](https://github.com/mhn0207/ServicePilot/commit/98dd132) |
+| 以 Lsy04-c 署名提交的协作改动 | [中文业务语料](https://github.com/mhn0207/ServicePilot/commit/8c1ce42) · [执行预算与提示词缓存](https://github.com/mhn0207/ServicePilot/commit/abc6152) · [持续集成与哈希校验](https://github.com/mhn0207/ServicePilot/commit/89ca1e8) |
+
+展示分支进一步整合了人工复核、按发布记录读取知识、中文成对评测和故障恢复。这一轮修复、回归与演示整理使用了 Codex 辅助。核验单记录审核决定，示例订单与流水均为合成数据。

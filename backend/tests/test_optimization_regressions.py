@@ -53,13 +53,14 @@ async def test_intent_timeout_uses_fallback_instead_of_waiting_for_chat_deadline
 
 @pytest.mark.parametrize("cls,module", [(KnowledgeBase, "tooling.knowledge_base"), (MemoryManager, "memory.conversation_memory")])
 def test_production_storage_connection_failure_never_switches_to_local(cls, module, monkeypatch):
+    import chromadb
     import importlib
     target = importlib.import_module(module)
     monkeypatch.setenv("ZHIYING_ENV", "production")
-    monkeypatch.setattr(target.chromadb, "Settings", Mock(return_value=None), raising=False)
-    monkeypatch.setattr(target.chromadb, "HttpClient", Mock(side_effect=RuntimeError("remote unavailable")), raising=False)
+    monkeypatch.setattr(chromadb, "Settings", Mock(return_value=None), raising=False)
+    monkeypatch.setattr(chromadb, "HttpClient", Mock(side_effect=RuntimeError("remote unavailable")), raising=False)
     local = Mock()
-    monkeypatch.setattr(target.chromadb, "PersistentClient", local, raising=False)
+    monkeypatch.setattr(chromadb, "PersistentClient", local, raising=False)
     if cls is MemoryManager:
         monkeypatch.setattr(target, "AsyncAnthropic", Mock())
         monkeypatch.setattr(target.redis, "from_url", Mock())

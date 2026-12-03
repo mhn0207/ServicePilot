@@ -24,19 +24,25 @@ if _ROOT not in sys.path:
 
 import uvicorn
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Response, UploadFile, File, Query, Path as ApiPath, Request as HTTPRequest
+from fastapi import FastAPI, Header, HTTPException, Response, UploadFile, File, Query, Path as ApiPath, Request as HTTPRequest
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field, model_validator
 from redis.exceptions import RedisError
-from agents.sandbox_tools import COMMANDS, build_sandbox_tools, run_sandbox_command
+from agents.sandbox_tools import (
+    COMMANDS, asks_review_status, build_sandbox_tools, is_review_followup, review_lookup_target,
+    run_sandbox_command,
+)
+from api.refund_reviews import refund_review_router
 from core.chat_progress import collect_chat_progress, emit_chat_stage
-from core.env import env_bool, env_value
+from core.conversation_state import merge_state
+from core.env import env_bool, env_value, is_production
 from core.performance import collect_performance, measure_stage, performance_snapshot
 from core.request_budget import POLICY, chat_budget
 from core.concurrency import ConversationBusyError, LeaseLostError
-from core.knowledge_revision import KnowledgeRevision
+from core.knowledge_revision import KnowledgeRevision, PublicationUnconfirmed
+from core.order_entities import switched_order_ids
 from tooling.knowledge_chunks import MARKDOWN_CHUNKING, ChunkStrategy
 from tooling.sandbox_store import SandboxStore
 
@@ -69,7 +75,7 @@ _mcp_client = None
 _sandbox_store: SandboxStore | None = None
 _knowledge_revision: KnowledgeRevision | None = None
 _stream_turns: set[asyncio.Task] = set()
-from evaluation.jobs import EvaluationJobs
+from evaluation.jobs import EvaluationJobs, SubmissionConflict
 _eval_jobs = EvaluationJobs()
 
 def _anthropic_cfg() -> Dict[str, Any]:
@@ -164,6 +170,7 @@ async def lifespan(app: FastAPI):
         chroma_path=os.getenv("CHROMA_PERSIST_DIRECTORY", "/app/data/chroma"),
         revision_provider=_knowledge_revision.current,
     )
+    _knowledge_revision.publication_token = kb._journal.publication_token
     logger.info(f"知识库已加载: {await kb.doc_count_async()} 个文档片段")
 
     def knowledge_fallback(params: Dict[str, Any], context: Optional[Dict[str, Any]], error: str):
@@ -286,9 +293,10 @@ def _cors_origins() -> List[str]:
     raw = (env_value("SERVICEPILOT_CORS_ORIGINS", "") or "").strip()
     if raw:
         return [origin.strip() for origin in raw.split(",") if origin.strip()]
-    env = (env_value("SERVICEPILOT_ENV", "development") or "development").strip().lower()
-    return [] if env == "production" else ["*"]
+    return [] if is_production() else ["*"]
 
+
+app.include_router(refund_review_router(lambda: _sandbox_store))
 
 app.add_middleware(
     CORSMiddleware,
@@ -313,6 +321,7 @@ async def access_control(request: HTTPRequest, call_next):
         if not account:
             return JSONResponse({"detail": "需要有效 Bearer Token"}, status_code=401)
         reader = request.url.path in {"/chat", "/chat/stream", "/conversation/history", "/search", "/knowledge/stats", "/skills", "/mcp", "/mcp/"}
+        reader = reader or (request.method == "GET" and request.url.path.startswith("/sandbox/refund-reviews/"))
         if not reader and account["role"] != "admin":
             return JSONResponse({"detail": "该接口需要管理员权限"}, status_code=403)
     is_chat = request.url.path == "/chat" and request.method == "POST"
@@ -413,7 +422,8 @@ async def reload_skills():
 @app.get("/conversation/history")
 async def conversation_history(http_request: HTTPRequest,
                                conv_id: str = Query(min_length=1, max_length=128),
-                               user_id: str = Query(default="anonymous", min_length=1, max_length=128)):
+                               user_id: str = Query(default="anonymous", min_length=1, max_length=128),
+                               include_request_ids: bool = False):
     """Recent committed Redis messages; authenticated identity always owns the read."""
     from fastapi.responses import JSONResponse
     account = getattr(http_request.state, "account", None)
@@ -422,7 +432,8 @@ async def conversation_history(http_request: HTTPRequest,
         raise HTTPException(503, "会话存储未就绪")
     try:
         async with asyncio.timeout(3):
-            messages = await _memory.get_history(owner, conv_id)
+            options = {"include_request_ids": True} if include_request_ids else {}
+            messages = await _memory.get_history(owner, conv_id, **options)
     except Exception as ex:
         raise HTTPException(503, "历史消息暂不可用，请重试") from ex
     return JSONResponse({"conv_id": conv_id, "messages": messages, "scope": "recent_committed"},
@@ -499,6 +510,11 @@ async def _run_chat(req: ChatRequest, account) -> ChatResponse:
     parts = req.message.split(maxsplit=1)
     sandbox_command = parts[0] if parts and parts[0] in COMMANDS else None
     sandbox_store = _sandbox_store
+    natural_review = sandbox_store is not None and not sandbox_command and asks_review_status(req.message)
+    waiting_order_switch = (sandbox_store is not None and bool(account) and not sandbox_command
+                            and switched_order_ids(req.message) == [])
+    if natural_review or waiting_order_switch:
+        sandbox_command = "查询退款核验单"
     if sandbox_command:
         if sandbox_store is None:
             raise HTTPException(404, "业务沙盒未启用")
@@ -521,22 +537,65 @@ async def _run_chat(req: ChatRequest, account) -> ChatResponse:
                 if previous.status != "failed" or not previous.retryable:
                     emit_chat_stage("replayed")
                     return previous
+            argument = parts[1].strip() if len(parts) > 1 else ""
+            history = []
+            previous_state = None
+            if not sandbox_command and sandbox_store is not None and account and is_review_followup(req.message):
+                previous_state = await _memory.get_business_state(req.user_id, conv_id)
+                if not previous_state.get("awaiting_order_id"):
+                    history = await _memory.get_history(req.user_id, conv_id)
+                recent_billing = (
+                    history and history[-1]["role"] == "assistant" and history[-1]["content"].startswith(
+                        ("沙盒退款核验单 ", "沙盒订单 ", "未找到当前账号下订单 ")
+                    )
+                )
+                if previous_state.get("awaiting_order_id") or recent_billing:
+                    natural_review = True
+                    sandbox_command = "查询退款核验单"
             if sandbox_command and sandbox_store is not None:
                 # 用户确认命令直达 SQLite。写入可重试，Redis 回执丢失时可取回同一核验单。
                 try:
                     emit_chat_stage("agent_routing", agents=["billing"], mode="sandbox")
-                    message, tool = await run_sandbox_command(
-                        sandbox_store, req.user_id, sandbox_command, parts[1].strip() if len(parts) > 1 else "",
-                    )
+                    if previous_state is None:
+                        previous_state = await _memory.get_business_state(req.user_id, conv_id)
+                    awaiting_order = previous_state.get("awaiting_order_id", False)
+                    review_order = None
+                    if natural_review and not waiting_order_switch:
+                        current_orders = previous_state.get("entities", {}).get("order_id", [])
+                        if not awaiting_order and not current_orders and not history:
+                            history = await _memory.get_history(req.user_id, conv_id)
+                        argument, review_order = review_lookup_target(
+                            req.message, current_orders, history, awaiting_order=awaiting_order,
+                        )
+                    elif sandbox_command == "查询退款核验单":
+                        argument, review_order = review_lookup_target(argument, [], [])
+                        if not argument:
+                            review_order = None  # The exact command takes a review ID.
+                    if waiting_order_switch or (awaiting_order and natural_review and not (argument or review_order)):
+                        message, tool, order_id = "请提供要改查的新订单号，例如 ORD- 后接 8 位数字。", None, None
+                    else:
+                        message, tool, order_id = await run_sandbox_command(
+                            sandbox_store, req.user_id, sandbox_command, argument, review_order=review_order,
+                        )
+                    request_id = str(uuid.uuid4())
+                    state = None
+                    if order_id:
+                        state = merge_state(previous_state, {"order_id": [order_id]}, "billing", req.message, request_id)
+                    elif waiting_order_switch or awaiting_order:
+                        state = {"domain": "commerce", "entities": {}, "sources": {}, "awaiting_order_id": True}
+                    elif sandbox_command == "查询退款核验单" and ("RFD-" in req.message.upper() or "ORD-" in req.message.upper()):
+                        # An unresolved explicit reference must not revive the previous case on the next turn.
+                        state = {}
                     response = ChatResponse(
-                        conv_id=conv_id, request_id=str(uuid.uuid4()), response=message,
+                        conv_id=conv_id, request_id=request_id, response=message,
                         intent="billing", intent_group="billing", agent_type="billing",
+                        entities=state["entities"] if state else {},
                         agent_types=["billing"], primary_agent="billing", tools_used=[tool] if tool else [],
                         routing_reason="沙盒聊天命令", escalated=False,
                         latency_ms=round((time.monotonic() - started) * 1000, 1),
                     )
                     emit_chat_stage("committing")
-                    await _memory.commit_turn(req.user_id, conv_id, client_id, req.message, response.model_dump())
+                    await _memory.commit_turn(req.user_id, conv_id, client_id, req.message, response.model_dump(), state=state)
                 except (sqlite3.Error, RedisError) as ex:
                     logger.warning("沙盒轮次暂时无法完成", exc_info=True)
                     raise HTTPException(503, "业务沙盒暂时不可用，请使用相同 client_request_id 重试") from ex
@@ -725,15 +784,39 @@ class EvalRunInput(BaseModel):
     dialog_cases: Optional[List[EvalDialogInput]] = Field(default=None, max_length=100)
 
 
-async def _knowledge_mutation(method, *args):
+async def _knowledge_mutation(method, *args, kb=None):
     revision = _knowledge_revision
     managers = (_tool_manager, _eval_tool_manager)
 
     async def write():
         try:
-            async with revision.mutation() if revision is not None else nullcontext():
-                return await method(*args)
-        except (RedisError, ConversationBusyError, LeaseLostError) as ex:
+            async with revision.mutation() if revision is not None else nullcontext() as marker:
+                journal = getattr(kb, "_journal", None)
+                if journal is None:
+                    return await method(*args)
+                from tooling.knowledge_publications import active_publication
+                try:
+                    writer = await asyncio.to_thread(journal.begin)
+                except LeaseLostError:
+                    raise
+                except Exception as ex:
+                    raise PublicationUnconfirmed() from ex
+                if revision is not None:
+                    await revision.check_writer(marker)
+                token = active_publication.set(writer)
+                try:
+                    return await method(*args)
+                except asyncio.CancelledError:
+                    writer.closed.set()
+                    await asyncio.to_thread(writer.revoke)
+                    raise
+                except Exception as ex:
+                    if writer.unconfirmed_sequence is not None:
+                        raise PublicationUnconfirmed(writer.unconfirmed_sequence) from ex
+                    raise
+                finally:
+                    active_publication.reset(token)
+        except (RedisError, ConversationBusyError, LeaseLostError, PublicationUnconfirmed) as ex:
             raise HTTPException(503, "知识库变更状态暂时不可用，请刷新后确认") from ex
         finally:
             for manager in managers:
@@ -771,7 +854,7 @@ async def add_knowledge(body: BatchDocInput):
         raise HTTPException(503, "知识库未初始化")
     kb = tool.handler.__self__
     try:
-        count = await _knowledge_mutation(kb.add_documents_async, [d.model_dump(exclude_none=True) for d in body.documents])
+        count = await _knowledge_mutation(kb.add_documents_async, [d.model_dump(exclude_none=True) for d in body.documents], kb=kb)
     except ValueError as ex:
         raise HTTPException(400, str(ex)) from ex
     total = await kb.doc_count_async()
@@ -802,7 +885,10 @@ async def upload_knowledge(file: UploadFile = File(...)):
     if len(content) > 10 * 1024 * 1024:
         raise HTTPException(413, "文件大小超过 10MB 限制")
 
-    text = content.decode("utf-8", errors="ignore")
+    try:
+        text = content.decode("utf-8-sig")
+    except UnicodeDecodeError as ex:
+        raise HTTPException(400, "文件编码无效，请另存为 UTF-8 后重新上传") from ex
     if suffix == ".json":
         import json as _json
         try:
@@ -820,7 +906,7 @@ async def upload_knowledge(file: UploadFile = File(...)):
 
     try:
         validated = [DocInput.model_validate(doc).model_dump(exclude_none=True) for doc in docs]
-        count = await _knowledge_mutation(kb.add_documents_async, validated)
+        count = await _knowledge_mutation(kb.add_documents_async, validated, kb=kb)
     except ValueError as ex:
         raise HTTPException(400, "文档格式不正确：需要非空 title、content，可选 document_id、chunk_strategy") from ex
     total = await kb.doc_count_async()
@@ -838,11 +924,11 @@ def _knowledge_documents_store():
     return tool.handler.__self__
 
 
-async def _knowledge_document_operation(method, *args, mutate=False):
+async def _knowledge_document_operation(method, *args, mutate=False, kb=None):
     from fastapi.responses import JSONResponse
     from tooling.knowledge_documents import DocumentMissing, DocumentConflict, DocumentLimit
     try:
-        data = (await _knowledge_mutation(asyncio.to_thread, method, *args)
+        data = (await _knowledge_mutation(asyncio.to_thread, method, *args, kb=kb)
                 if mutate else await asyncio.to_thread(method, *args))
         return JSONResponse(data, headers={'Cache-Control': 'no-store'})
     except HTTPException:
@@ -873,7 +959,7 @@ async def delete_knowledge_document(document_id: str = ApiPath(pattern=r'^[0-9a-
     kb = _knowledge_documents_store()
     def remove():
         return dict(document_id=document_id, deleted_chunks=kb.delete_document(document_id, expected_version))
-    return await _knowledge_document_operation(remove, mutate=True)
+    return await _knowledge_document_operation(remove, mutate=True, kb=kb)
 
 
 @app.get("/knowledge/stats", tags=["知识库"])
@@ -896,7 +982,7 @@ async def run_rag_eval(body: Optional[RagRunInput] = None):
     from evaluation.agent_evaluation import run_agents
     run_id = uuid.uuid4().hex
     try:
-        return _eval_jobs.submit(lambda progress: run_agents(progress=progress, run_id=run_id), run_id=run_id)
+        return await _eval_jobs.admit(lambda progress: run_agents(progress=progress, run_id=run_id), run_id=run_id)
     except RuntimeError:
         raise HTTPException(429, "评测队列已满，请稍后再试")
 
@@ -922,22 +1008,50 @@ async def rag_run(run_id: str):
 
 
 @app.post("/eval/run", status_code=202)
-async def run_eval(body: Optional[EvalRunInput] = None):
+async def run_eval(request: HTTPRequest, body: Optional[EvalRunInput] = None,
+                   idempotency_key: Optional[uuid.UUID] = Header(default=None)):
     if _evaluator is None:
         raise HTTPException(503, "服务未就绪")
     snapshot = body.model_copy(deep=True) if body else None
+    redis = getattr(_memory, '_redis', None)
+    if redis is None:
+        raise HTTPException(503, '评测提交记录暂时不可用，请用原操作编号重试')
     try:
-        return _eval_jobs.submit(lambda progress: _execute_eval(snapshot, progress))
+        return await _eval_jobs.admit(
+            lambda progress: _execute_eval(snapshot, progress),
+            operation=idempotency_key or uuid.uuid4(), redis=redis,
+            owner=(request.state.account or {}).get('user_id'),
+            payload=snapshot.model_dump(exclude_none=True) if snapshot else {},
+        )
+    except SubmissionConflict as ex:
+        raise HTTPException(409, str(ex)) from ex
+    except RedisError as ex:
+        raise HTTPException(503, '评测提交记录暂时不可用，请用原操作编号重试') from ex
     except RuntimeError as ex:
         raise HTTPException(429, str(ex)) from ex
 
 
 @app.get("/eval/jobs/{job_id}")
 async def get_eval_job(job_id: str):
-    job = _eval_jobs.get(job_id)
+    if len(job_id) == 64 and all(c in '0123456789abcdef' for c in job_id):
+        redis = getattr(_memory, '_redis', None)
+        try:
+            if redis is None:
+                raise RedisError('evaluation receipt storage unavailable')
+            job = await _eval_jobs.lookup(redis, job_id)
+        except RedisError as ex:
+            raise HTTPException(503, '暂时无法核对原评测，请稍后查询原任务') from ex
+        if job and job['status'] == 'pending':
+            return JSONResponse(
+                {'detail': '原评测尚未确认开始，请使用原操作编号重试', 'code': 'eval_submission_pending'},
+                status_code=503, headers={'Retry-After': '2', 'Cache-Control': 'no-store'},
+            )
+    else:
+        # Offline RAG runs and legacy submissions used process-local job IDs.
+        job = _eval_jobs.get(job_id)
     if job is None:
-        raise HTTPException(404, "评测任务不存在或已过期；服务重启后需要重新提交")
-    return job
+        raise HTTPException(404, "评测任务不存在或已过期，请核对任务编号")
+    return JSONResponse(job, headers={'Cache-Control': 'no-store'})
 
 
 class BaselinePromotionInput(BaseModel):

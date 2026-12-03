@@ -108,6 +108,12 @@ def test_escalation_agent_is_a_real_non_llm_handoff_node():
     assert client.calls == []
 
 
+def test_handoff_recommendation_distinguishes_explicit_negation():
+    agent = GeneralAgent(FakeClient(), "test-model")
+    assert not agent._needs_escalation("这笔流水可以直接说明，无需转人工客服。")
+    assert agent._needs_escalation("暂时无需转人工。如果仍有流水争议，请联系人工客服。")
+
+
 def test_composer_fallback_preserves_primary_and_supporting_results():
     composer = ResponseComposer(FakeClient(error=RuntimeError("provider down")), "test-model")
     req = make_request()
@@ -227,6 +233,20 @@ def test_shared_rag_tool_is_available_to_all_agents():
         agent.set_shared_tools(shared)
         tools = agent.get_tools()
         assert "search_knowledge_base" in tools
+
+
+def test_product_error_questions_require_evidence_but_a_correction_does_not():
+    client = FakeClient(response=SimpleNamespace(content=[{"type": "text", "text": "示例"}]))
+    agent = TechnicalAgent(client, "test-model")
+    agent.set_shared_tools(build_shared_rag_tools(None))
+    for message, expects_search in [
+        ("同步面板提示 ZR-81，应该先查哪个页面？", True),
+        ("请依据产品文档说明归档需要哪些材料。", True),
+        ("更正，刚才显示 ZR-81。", False),
+        ("请问订单 ORD-20261120 到了吗？", False),
+    ]:
+        asyncio.run(agent.handle(make_request(message=message)))
+        assert (client.calls[-1].get("tool_choice", {}).get("name") == "search_knowledge_base") == expects_search
 
 
 def test_tool_input_validation_rejects_unknown_fields():

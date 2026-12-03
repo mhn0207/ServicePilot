@@ -34,6 +34,18 @@ from core.performance import measure_stage, record_event
 logger = logging.getLogger(__name__)
 
 
+def _has_conflicting_versions(items: List[Any]) -> bool:
+    versions = {}
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        document_id, version = item.get("document_id"), item.get("version")
+        if isinstance(document_id, str) and document_id and isinstance(version, str) and version:
+            if versions.setdefault(document_id, version) != version:
+                return True
+    return False
+
+
 # ── 数据结构 ──────────────────────────────────────────────────────────────────
 
 class CircuitState(Enum):
@@ -419,10 +431,10 @@ class MCPToolManager:
         # 带 cache_epoch 的工具由共享 epoch 控制跨进程失效，不把本地 version 编入 L2 Key。
         shared_params = {"query": query, "top_k": top_k} if tool.cache_epoch is not None else params
         # TTL=0 保留禁用缓存的语义，也不合并可能具有副作用的调用。
-        epoch = await tool.cache_epoch() if tool.cache_ttl > 0 and tool.cache_epoch is not None else None
+        epoch = await tool.cache_epoch() if tool.cache_epoch is not None else None
         if tool.cache_ttl <= 0 or (tool.cache_epoch is not None and epoch is None):
             with measure_stage("rag_search"):
-                return await self._search_uncached(tool_name, query, top_k, context)
+                return await self._search_uncached(tool, query, top_k, context, epoch)
         cache_context = context if tool.cache_epoch is None else {**(context or {}), "_knowledge_epoch": epoch}
         key = self._cache_key(cache_name, params, context=cache_context)
         shared_cache_enabled = self._has_shared_cache()
@@ -444,7 +456,7 @@ class MCPToolManager:
                         data, reranked = cached
                         return ToolResult(True, data, tool_name, cached=True, reranked=reranked)
                 record_event("rag_pipeline_cache_miss")
-                result = await self._search_uncached(tool_name, query, top_k, context)
+                result = await self._search_uncached(tool, query, top_k, context, epoch)
                 if result.success and version == self._cache_versions.get(tool_name, 0) and not budget_degraded():
                     self._set_cache(cache_name, params, result.data, tool.cache_ttl,
                                     reranked=result.reranked, context=cache_context)
@@ -455,9 +467,14 @@ class MCPToolManager:
                         )
                 return result
 
-    async def _search_uncached(self, tool_name, query, top_k, context):
+    async def _search_uncached(self, tool, query, top_k, context, epoch):
+        tool_name = tool.name
         # 1. 查询改写：生成多角度子查询
-        sub_queries = await self.rewrite_query(query, n=3)
+        if tool.cache_epoch is not None and epoch is None:
+            # An active write or unavailable revision store cannot fence parallel reads.
+            sub_queries = [query]
+        else:
+            sub_queries = await self.rewrite_query(query, n=3)
         logger.info(f"查询改写: {query!r} → {sub_queries}")
 
         # 2. 并行召回：所有子查询同时检索
@@ -468,17 +485,30 @@ class MCPToolManager:
         ]
         results = await asyncio.gather(*tasks, return_exceptions=True)
 
+        candidates = []
+        for result in results:
+            if isinstance(result, ToolResult) and result.success and isinstance(result.data, list):
+                candidates.extend(result.data)
+        # Parallel reads may straddle publication. Retry a single read without the
+        # per-query cache, before deduplication can hide conflicting versions.
+        changed = (len(sub_queries) > 1 and tool.cache_epoch is not None and await tool.cache_epoch() != epoch)
+        if changed or _has_conflicting_versions(candidates):
+            fresh = await self.call(tool_name, {"query": query, "top_k": recall_k}, context, use_cache=False)
+            if not fresh.success:
+                return ToolResult(False, [], tool_name, error=fresh.error)
+            if not isinstance(fresh.data, list) or _has_conflicting_versions(fresh.data):
+                return ToolResult(False, [], tool_name, error="知识文档版本冲突，请稍后重试")
+            candidates = fresh.data
+
         # 3. 合并去重（按内容哈希去重）
         seen, merged = set(), []
-        for r in results:
-            if isinstance(r, ToolResult) and r.success and isinstance(r.data, list):
-                for item in r.data:
-                    identity = ({k: item.get(k) for k in ("document_id", "title", "content", "chunk")}
-                                if isinstance(item, dict) and "content" in item else item)
-                    key = hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-                    if key not in seen:
-                        seen.add(key)
-                        merged.append(item)
+        for item in candidates:
+            identity = ({k: item.get(k) for k in ("document_id", "title", "content", "chunk")}
+                        if isinstance(item, dict) and "content" in item else item)
+            key = hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+            if key not in seen:
+                seen.add(key)
+                merged.append(item)
 
         if not merged:
             return ToolResult(success=False, data=[], tool_name=tool_name, error="检索无可用结果：" + "; ".join(dict.fromkeys(r.error for r in results if isinstance(r, ToolResult) and r.error)))
@@ -575,6 +605,9 @@ class MCPToolManager:
             "context": context or {},
             "model": self._model,
         }
+        if name in {"knowledge_search", "knowledge_search:pipeline"}:
+            # Older workers may have cached chunks from an incomplete publication.
+            payload["document_visibility"] = "published-v1"
         digest = hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=True).encode("utf-8")).hexdigest()
         return f"servicepilot:tool_cache:v1:{namespace}:{name}:{digest}"
 

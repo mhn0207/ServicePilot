@@ -22,7 +22,7 @@
       </details>
       <p v-if="state.detailLoading" role="status">正在读取片段…</p><p v-if="state.detailError" role="alert">{{ state.detailError }}</p>
       <section v-if="state.detail" class="document-detail" aria-label="文档片段">
-        <h3>{{ state.detail.title }}</h3><p>文档 ID：{{ state.detail.document_id }}</p><p>内容版本：{{ state.detail.version || '待核验' }}</p>
+        <h3>{{ state.detail.title }}</h3><p>文档 ID：{{ state.detail.document_id }}</p><p>发布版本：{{ state.detail.version || '待核验' }}</p>
         <p v-if="state.detail.chunk_strategy">切块模式：{{ strategyLabel(state.detail.chunk_strategy) }}</p>
         <p v-if="!state.detail.deletable">{{ state.detail.restriction }}</p>
         <article v-for="(chunk, index) in state.detail.chunks" :key="index"><h4>片段 {{ chunk.chunk_index == null ? '待核验' : chunk.chunk_index + 1 }}</h4>

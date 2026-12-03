@@ -53,15 +53,26 @@ async def paired_lifespan(app):
             return order_ledger(user_id, order_id)
 
         main._sandbox_store.order_ledger = read_ledger
+        if os.environ.get("SERVICEPILOT_CHAT_PAIR_RETRIEVAL") == "direct-3":
+            orchestrator = main._orchestrator
+            tools = dict(orchestrator._shared_tools)
+            original = tools["search_knowledge_base"]
+            async def fixed_retrieval(req, args):
+                # This scope affects only the existing RAG handler's choice of
+                # direct hybrid recall vs. optional model rewrite/rerank.
+                return await original.handler(replace(req, parallel_scope=AgentType.GENERAL),
+                                              {**args, "top_k": 3})
+            tools["search_knowledge_base"] = replace(original, handler=fixed_retrieval)
+            orchestrator.set_shared_tools(tools)
         if arm == "single":
             routed = main._orchestrator
-            original = routed._pool[AgentType.GENERAL][0]
+            general = routed._pool[AgentType.GENERAL][0]
             cfg = main._anthropic_cfg()
             baseline = SingleAgentOrchestrator(
-                **cfg, client=original._client, intent_recognizer=routed._intent_recognizer,
+                **cfg, client=general._client, intent_recognizer=routed._intent_recognizer,
                 skill_manager=main._skill_manager,
             )
-            baseline_agent = SingleServiceAgent(original._client, cfg["model"], main._skill_manager)
+            baseline_agent = SingleServiceAgent(general._client, cfg["model"], main._skill_manager)
             tools = {
                 name: replace(spec, allowed_agents=None)
                 for agents in routed._pool.values() for agent in agents

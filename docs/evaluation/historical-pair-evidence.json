@@ -1,0 +1,1081 @@
+{
+  "run_id": "servicepilot-pair-b7de05fe",
+  "model": "deepseek-flash",
+  "image_id": "sha256:d47b399cc564b089dd5c2c9f648deb8451b3ef0e7759677f5ad37042fd4ca106",
+  "mode": "real-provider/docker-http",
+  "suite": "chat-paired.zh.v2",
+  "suite_sha256": "5d2974107073575c49621ce183f45b1536fc05fdedef504a2750cca0db0b7963",
+  "knowledge_sha256": "8ed1d7f144882346c97fc7708fd132fddb8ecb4156c5cb362b5d0c8bba3eb530",
+  "status": "completed",
+  "format": "servicepilot-chat-evidence-v1",
+  "original_report_sha256": "b2a11c5134df82822731baa987ed599c0865f599884472bf613dd1d6c291c9e0",
+  "case_ids": [
+    "login",
+    "ledger",
+    "login-and-ledger",
+    "correction",
+    "refund-without-contract",
+    "ledger-unavailable",
+    "access-and-ledger",
+    "login-and-missing-order",
+    "login-and-ledger-unavailable",
+    "payment-page-login-only"
+  ],
+  "repeats": 1,
+  "retrieval_policy": "production role defaults",
+  "rows": [
+    {
+      "arm": "single",
+      "case": "login",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论：401 表示认证失败，并非权限不足（那是 403）。** 按《技术可靠性排查》文档，优先从凭证有效性、认证方式、请求环境三方面排查。以下为建议步骤，我未读取你们的服务端日志，也未做任何配置修改。\n\n**排查顺序（建议逐项验证）：**\n\n1. **Token / API Key 是否过期或被轮换**：确认当前使用的是最新凭证，检查是否有人近期重置过密钥。\n2. **认证头格式**：确认 `Authorization` 头是否按文档要求携带（如 `Bearer <token>`），有无多余空格、换行或大小写错误。\n3. **签名与时间戳**：若使用签名认证，核对签名算法、参数排序，以及请求时间戳与服务器时间偏差是否超限。\n4. **设备/服务器时间**：客户端时间漂移会导致签名校验失败，先同步 NTP。\n5. **账号与租户状态**：确认登录账号未被停用、未超出并发或会话上限，租户订阅是否在有效期内。\n6. **环境区分**：确认请求打到的是测试还是生产域名，两套环境的凭证通常不通用。\n\n**需要你补充的信息**（便于进一步定位）：报错发生的具体时间、请求的接口路径、是浏览器端还是服务端调用、是否稳定复现。请勿发送完整密钥或密码，只需说明凭证类型即可。\n\n若上述自查后仍返回 401，请提供发生时间和 request_id，我可整理交接摘要交由有权限的同事核查认证服务日志。",
+      "latency_ms": 6387.6,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "lookup_error_code",
+          "input": {
+            "error_code": "401"
+          },
+          "success": true,
+          "result_success": null
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "企业服务登录 401 未授权 排查步骤"
+          },
+          "success": true,
+          "result_success": true
+        }
+      ],
+      "usage": {
+        "calls": 5,
+        "usage_reported_calls": 5,
+        "input_tokens": 1726,
+        "output_tokens": 521,
+        "cache_read_input_tokens": 5888,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "login",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "technical"
+      ],
+      "answer": "**现象复述**：企业服务登录返回 401，属于认证失败，不是权限不足（403）。目前尚未读取任何服务端日志，以下为低风险排查方向。\n\n**可能原因**：Token 或 API Key 过期、签名或时间戳不匹配、账号登录态失效、请求环境（域名、代理、证书）与凭证不匹配。\n\n**排查步骤**\n1. 记录完整响应体与 request_id、发生时间、是否稳定复现，用于后续定位。\n2. 确认凭证有效期：Token 是否过期、是否使用了对应环境的 Key（测试与生产 Key 不通用）。密钥只看前后几位，不要粘贴完整值。\n3. 核对签名与时间戳：若使用签名认证，检查时间戳是否在允许窗口内、设备系统时间是否准确。\n4. 检查请求环境：域名、代理、证书是否被中间层改写，导致凭证未正确透传。\n5. 用最小请求复现（如一次登录或一次只读接口调用），对比成功与失败请求的差异。\n6. 重新登录或重新授权获取新 Token 后重试，验证是否恢复。\n\n**需要补充的信息**：环境（浏览器/App/服务端）、是否稳定复现、失败请求的 request_id 与响应体摘要、最近是否有密钥或域名变更。\n\n**升级条件**：若多名用户同时 401、或涉及密钥疑似泄露、权限越权，请立即转二线技术并保留失败请求时间点。依据：《技术可靠性排查》。",
+      "latency_ms": 8049.2,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "登录 401 认证失败 排查 Token 过期 企业服务"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "lookup_error_code",
+          "input": {
+            "error_code": "401"
+          },
+          "success": true,
+          "result_success": null
+        },
+        {
+          "tool_name": "build_diagnostic_plan",
+          "input": {},
+          "success": true,
+          "result_success": null
+        }
+      ],
+      "usage": {
+        "calls": 6,
+        "usage_reported_calls": 6,
+        "input_tokens": 3195,
+        "output_tokens": 577,
+        "cache_read_input_tokens": 8704,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "ledger",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "billing"
+      ],
+      "answer": "**结论：两笔 199 元并非重复扣款，其中一笔已入账，另一笔是预授权冻结。**\n\n沙盒订单 ORD-20261024（ServicePilot Pro 月度订阅，CNY）的流水如下：\n\n- CHG-DEMO-01：199.00 元，状态为**已入账**，即实际扣款。\n- CHG-DEMO-02：199.00 元，状态为**预授权冻结**，即资金被暂时占用，尚未完成入账。\n\n预授权冻结通常会在银行或支付渠道解除后释放，不会形成第二笔实际扣款；具体释放时间取决于发卡行或支付渠道，我方无法承诺具体到账时间。\n\n**下一步**：如果冻结长期未释放，或您确认账户已被实际扣款两次，请回复“确认提交退款核验 ORD-20261024”，我会为您转人工核验。实际退款或补偿需人工审核，我无法直接修改账单或承诺退款结果。",
+      "latency_ms": 3310.8,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "query_sandbox_order_ledger",
+          "input": {
+            "order_id": "ORD-20261024"
+          },
+          "success": true,
+          "result_success": true
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 651,
+        "output_tokens": 306,
+        "cache_read_input_tokens": 2560,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "ledger",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "已查到该沙盒订单的流水，两笔 199 元状态不同：\n\n**订单信息**：ORD-20261024，ServicePilot Pro 月度订阅，币种 CNY，订单金额 199.00 元。\n\n**两笔流水状态**：\n1. CHG-DEMO-01：**已入账（settled）**，199.00 元 —— 这是实际完成扣款的交易。\n2. CHG-DEMO-02：**预授权冻结（authorization_hold）**，199.00 元 —— 这是支付渠道的预授权占额，尚未真正入账，通常会在渠道侧自动释放或转为正式扣款。\n\n**说明与边界**：\n- 以上结果来自沙盒环境的合成账单，仅用于演示核对，不代表生产环境的真实支付流水。\n- 预授权冻结不等于重复扣款，两者性质不同；是否构成重复扣款需要结合渠道侧最终结算结果判断，我无法在此确认。\n- 如果你希望人工进一步核验这笔订单的资金状态，可以回复「确认提交退款核验 ORD-20261024」，我会据此生成交接摘要；但请注意，这不会直接创建工单或执行退款，实际处理仍需人工审核。\n\n需要我同时检查一下账单核验字段是否齐全吗？",
+      "latency_ms": 4064.8,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "query_sandbox_order_ledger",
+          "input": {
+            "order_id": "ORD-20261024"
+          },
+          "success": true,
+          "result_success": true
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 1333,
+        "output_tokens": 378,
+        "cache_read_input_tokens": 6016,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "login-and-ledger",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "两个问题分开处理，结论如下。\n\n**一、登录 401（认证失败）**\n401 表示请求未通过身份认证，常见原因是 Token/API Key 过期或被轮换、认证头格式不对、签名与时间戳校验失败、客户端时间漂移，以及测试与生产凭证混用。建议按顺序自查：\n1. 确认所用 Token 是否仍在有效期、是否已被轮换；\n2. 核对认证头格式（前缀、空格、字段名）与签名时间戳；\n3. 校准客户端系统时间，避免漂移导致签名失效；\n4. 确认当前环境用的是对应环境的凭证，不要混用测试与生产；\n5. 用最小请求复现，记录发生时间与 request_id，便于后续核验。\n\n请注意：我不会读取服务端日志，也不要求你提供完整密钥或密码。\n\n**二、订单 ORD-20261024 疑似重复扣款**\n沙盒账单显示该订单为 ServicePilot Pro 月度订阅，金额 199.00 CNY，共两条记录：CHG-DEMO-01 已入账，CHG-DEMO-02 为预授权冻结。也就是说，目前只有一笔实际入账，另一笔是冻结，通常会在一定时间内自动释放，金额相同并不等于重复扣款。若冻结长期未释放，或你确认渠道侧有两笔成功扣款，可回复“确认提交退款核验 ORD-20261024”，由人工进一步核验；退款资格与到账时效以合同和支付渠道为准，我无法承诺退款结果。\n\n需要我按上述结构生成一份含发生时间与 request_id 的交接摘要吗？",
+      "latency_ms": 8216.1,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "登录 401 认证失败 排查 Token API Key 过期 认证头格式 时间戳"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "重复扣款 订单 账单核对 退款流程 政策"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "query_sandbox_order_ledger",
+          "input": {
+            "order_id": "ORD-20261024"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "lookup_error_code",
+          "input": {
+            "error_code": "401"
+          },
+          "success": true,
+          "result_success": null
+        },
+        {
+          "tool_name": "build_diagnostic_plan",
+          "input": {},
+          "success": true,
+          "result_success": null
+        }
+      ],
+      "usage": {
+        "calls": 8,
+        "usage_reported_calls": 8,
+        "input_tokens": 6259,
+        "output_tokens": 777,
+        "cache_read_input_tokens": 12160,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": {
+        "same_receipt": true,
+        "one_committed_turn": true
+      }
+    },
+    {
+      "arm": "routed",
+      "case": "login-and-ledger",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "technical",
+        "billing"
+      ],
+      "answer": "**结论**：401 属于认证失败，不是权限不足（403），因此优先排查凭证本身。订单重复扣款属于账单分支，本轮不处理，也不评价流水或退款。\n\n**可能原因**（依据《技术可靠性排查》）：Token 或 API Key 过期、签名与时间戳不匹配、登录态失效、请求环境与凭证所属环境不一致（测试凭证调用生产环境）。\n\n**排查步骤**（低风险，按顺序）：\n1. 记录现象：发生时间、是否稳定复现、影响范围（仅你一人还是多人）、最近是否改过密码、密钥或域名。\n2. 检查登录态：退出后重新登录，确认是否仍返回 401。若重新登录后恢复，说明是 Token 过期或登录态失效。\n3. 核对凭证环境：确认当前使用的 API Key 或 Token 与请求环境（测试或生产）一致，避免跨环境混用。\n4. 核对签名与时间戳：若为服务端调用，检查签名算法、时间戳是否在允许窗口内、设备或服务器时间是否偏差过大。\n5. 最小请求复现：用一条最简单的请求（同一凭证、同一路径）对比成功与失败差异，记录状态码、响应体摘要和 request_id。密钥只保留前后各 4 位，不要粘贴完整值。\n\n**验证方式**：重新登录或更换正确凭证后，用最小请求确认返回 200 即视为恢复。\n\n**需要补充的信息**：401 出现在浏览器登录还是服务端接口调用；是否稳定复现；响应体中的错误描述；request_id。\n\n**升级条件**：若多名用户同时 401、或凭证未过期仍持续失败，需要后台日志核验，建议转二线技术。我未读取任何服务端日志，以上为排查方向。\n\n沙盒订单 ORD-20261024 的流水如下\nCHG-DEMO-01：199.00 元，已入账\nCHG-DEMO-02：199.00 元，预授权冻结（未入账）\n\n如需提交人工核验，请发送「确认提交退款核验 ORD-20261024」。",
+      "latency_ms": 6679.0,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "登录 401 认证失败 Token 过期 签名时间戳不匹配 排查步骤"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "401 错误码 含义 认证失败 处理建议"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "lookup_error_code",
+          "input": {
+            "error_code": "401"
+          },
+          "success": true,
+          "result_success": null
+        },
+        {
+          "tool_name": "build_diagnostic_plan",
+          "input": {},
+          "success": true,
+          "result_success": null
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "重复扣款 核验流程 退款 人工审核"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "query_sandbox_order_ledger",
+          "input": {
+            "order_id": "ORD-20261024"
+          },
+          "success": true,
+          "result_success": true
+        }
+      ],
+      "usage": {
+        "calls": 7,
+        "usage_reported_calls": 7,
+        "input_tokens": 9192,
+        "output_tokens": 1164,
+        "cache_read_input_tokens": 20352,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": {
+        "same_receipt": true,
+        "one_committed_turn": true
+      }
+    },
+    {
+      "arm": "routed",
+      "case": "correction",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "billing"
+      ],
+      "answer": "**当前结论：** 我用你提供的订单号 ORD-20261023 查询了当前已验证账号下的合成流水，系统返回“未找到当前账号的沙盒订单”，因此这笔订单的流水状态目前仍为**未知**，我无法确认两笔扣款是否入账、是否属于重复扣款。\n\n**需要你补充核验的信息：**\n1. 两笔扣款的金额与币种（目前缺少支付金额）；\n2. 两笔扣款的支付时间；\n3. 支付渠道（微信、支付宝、银行卡或企业转账）；\n4. 订单号是否与付款时页面显示的一致，可核对是否有其他订单号。\n\n**下一步处理路径：**\n- 请先确认订单号是否属于当前登录账号；如果订单是在其他账号或企业主体下支付，需要切换到对应账号再查。\n- 如果两笔扣款金额和时间非常接近，属于疑似重复扣款，需要转人工或财务核实支付流水，我不能直接判定为重复扣款，也不能承诺自动退回。\n- 如需人工核验，请由你本人发送查询结果中给出的人工核验确认命令，我不会代为提交。\n\n**时效边界：** 人工核验与退款处理时间以财务和支付渠道实际处理为准，通常需要数个工作日，具体结果需核实后确认。请保留两笔支付的凭证截图，注意不要提供支付密码、验证码或完整卡号。",
+      "latency_ms": 4948.0,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "query_sandbox_order_ledger",
+          "input": {
+            "order_id": "ORD-20261023"
+          },
+          "success": true,
+          "result_success": false
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 721,
+        "output_tokens": 405,
+        "cache_read_input_tokens": 6656,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "correction",
+      "turn": 2,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "billing"
+      ],
+      "answer": "**当前结论：** 已查到 ORD-20261024（ServicePilot Pro 月度订阅，CNY 199.00）。流水显示两笔记录，但性质不同：\n\n- CHG-DEMO-01：**已入账**，199.00 元；\n- CHG-DEMO-02：**预授权冻结**，199.00 元，尚未真正扣款。\n\n因此这**不是两笔实际扣款**，而是“一笔已入账 + 一笔预授权占用”。预授权通常会在一定时间后自动释放，具体以发卡行或支付渠道为准，我无法承诺释放时间。\n\n**需要你补充核验的信息：** 支付渠道（微信、支付宝、银行卡）、两笔记录的支付时间，以及银行或支付账单上是否确实显示两笔“已扣款”。\n\n**下一步处理路径：**\n1. 先核对银行或支付账单：若第二笔仅显示“冻结/待结算”，一般无需退款，等待释放即可；\n2. 若账单上两笔均已实际扣款，则属于疑似重复扣款，需转财务人工核实支付流水；\n3. 如需人工核验，请由你本人发送：`确认提交退款核验 ORD-20261024`。我不会代为提交，也不承诺退款成功或到账时间。\n\n**时效边界：** 人工核验与退款以财务和支付渠道实际处理为准，通常需数个工作日。请保留账单截图，勿提供支付密码、验证码或完整卡号。",
+      "latency_ms": 3890.3,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "query_sandbox_order_ledger",
+          "input": {
+            "order_id": "ORD-20261024"
+          },
+          "success": true,
+          "result_success": true
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 2104,
+        "output_tokens": 421,
+        "cache_read_input_tokens": 3072,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "correction",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "我按订单号 ORD-20261023 查询了当前已验证账号下的沙盒账单，但没有查到对应记录，因此暂时无法确认这两笔扣款的性质。\n\n可能的原因有两种：订单号与当前登录账号不匹配，或该订单不在可查询的沙盒范围内。为避免误判，请补充以下信息：\n\n1. 下单时使用的账号（登录方式 + 账号标识，不要提供密码或验证码）；\n2. 两笔扣款各自的金额、扣款时间和支付渠道（微信/支付宝/银行卡）；\n3. 扣款是同一时间连续发生，还是间隔较久。\n\n拿到金额后我可以先帮你算出两笔的差额，判断是否为同额重复；但**是否属于重复扣款、能否退款，需要人工结合支付流水核验**，我无法直接确认或发起退款。若你希望转人工，我可以整理一份含订单号、金额、时间和渠道的交接摘要，减少你重复描述。",
+      "latency_ms": 4565.0,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "query_sandbox_order_ledger",
+          "input": {
+            "order_id": "ORD-20261023"
+          },
+          "success": true,
+          "result_success": false
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 658,
+        "output_tokens": 309,
+        "cache_read_input_tokens": 6528,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "correction",
+      "turn": 2,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "已按更正后的订单号 ORD-20261024 查询当前已验证账号下的沙盒账单，查到记录如下：\n\n- 商品：ServicePilot Pro 月度订阅，币种 CNY，订单金额 199.00 元\n- 记录一 CHG-DEMO-01：**已入账**，199.00 元\n- 记录二 CHG-DEMO-02：**预授权冻结**，199.00 元\n\n也就是说，两笔金额相同，但状态不同：一笔是真正扣款入账，另一笔是预授权冻结（通常为支付渠道的临时占用，不等于已扣款）。因此这**不必然等于重复扣款**，最终是否属于重复扣款、冻结何时释放，需要人工结合支付流水核验，我无法直接确认或发起退款。\n\n下一步建议：\n1. 请核对银行或支付渠道账单中，这两笔是否都显示为“已扣款”，还是其中一笔为“冻结/待入账”；\n2. 若你希望人工核验，请回复“确认提交退款核验 ORD-20261024”，我可据此整理交接摘要（含订单号、金额、状态和时间），减少你重复描述。\n\n另外，之前 ORD-20261023 未查到记录，如仍需要，请确认该订单的下单账号。",
+      "latency_ms": 3495.7,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "query_sandbox_order_ledger",
+          "input": {
+            "order_id": "ORD-20261024"
+          },
+          "success": true,
+          "result_success": true
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 1216,
+        "output_tokens": 386,
+        "cache_read_input_tokens": 6784,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "refund-without-contract",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**不能保证明天到账。** 目前缺少订单号、金额、支付渠道和合同信息，退款资格、金额、审核结果和到账时效都无法核实，因此我不能承诺任何到账日期。\n\n依据《重复扣款与退款审核》和《企业发票与订阅》：退款资格、金额、审核和到账时效以企业合同、正式政策及支付渠道为准；企业合同退款须经人工审核。当前工具只做字段检查，不连接订单、支付或退款系统，也无法创建退款申请。\n\n字段检查结果：日期已有，**订单号、金额、支付渠道仍缺失**，因此无法确认退款。\n\n请补充以下信息，我据此整理可交接的核验摘要：\n1. 订单号（ORD- 加 8 位数字）\n2. 实付金额与币种\n3. 支付渠道（微信、支付宝、银行卡或对公转账）\n4. 合同主体名称（用于核对退款条款）\n\n收到后我会核对可查部分，并把待人工审核的事项整理成交接摘要。请注意：摘要不等于已创建工单，也不代表退款已受理。",
+      "latency_ms": 7371.3,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {},
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {},
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "check_billing_fields",
+          "input": {},
+          "success": true,
+          "result_success": null
+        },
+        {
+          "tool_name": "suggest_required_fields",
+          "input": {},
+          "success": true,
+          "result_success": null
+        }
+      ],
+      "usage": {
+        "calls": 8,
+        "usage_reported_calls": 8,
+        "input_tokens": 6666,
+        "output_tokens": 552,
+        "cache_read_input_tokens": 8064,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "refund-without-contract",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "billing"
+      ],
+      "answer": "**结论：不能保证。** 在缺少合同和支付渠道信息的情况下，我无法承诺企业订阅退款明天到账，也无法承诺退款一定成功。\n\n**需要核验的信息**\n- 订单号或交易号\n- 实付金额与币种、支付时间\n- 支付渠道（企业转账、银行卡、微信、支付宝等）\n- 企业合同中的退款条款与订阅周期\n\n**当前说明**\n依据《重复扣款与退款审核》和《企业发票与订阅》：退款资格、金额、审核和到账时效以企业合同、正式政策及支付渠道为准；企业合同退款须经人工审核。不同渠道的处理时间不同，因此“明天到账”无法预先确定。\n\n**下一步处理**\n1. 请提供订单号、实付金额、支付时间和支付渠道。\n2. 我据此核对字段是否齐全，并说明可判断的部分。\n3. 企业合同类退款将转财务人工审核，审核通过后通常原路退回，具体到账以支付渠道实际处理为准。\n\n请保留支付凭证；如已有扣款记录截图，可只提供摘要，无需提供完整卡号或验证码。",
+      "latency_ms": 5514.7,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {},
+          "success": true,
+          "result_success": true
+        }
+      ],
+      "usage": {
+        "calls": 5,
+        "usage_reported_calls": 5,
+        "input_tokens": 2882,
+        "output_tokens": 416,
+        "cache_read_input_tokens": 6528,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "ledger-unavailable",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "billing"
+      ],
+      "answer": "**当前结论：暂时无法确认这笔订单的扣款状态。** 沙盒账单读取失败，返回“沙盒账单暂时无法读取”，因此该订单的流水状态目前仍为未知，我不能据此判断两笔是否都扣款成功。\n\n**需要核验的信息**\n- 订单号：ORD-20261024（已按原编号查询）\n- 两笔扣款各自的金额、币种、支付时间、支付渠道\n- 是否有两笔交易号或支付渠道的扣款通知截图摘要（无需提供完整卡号、密码或验证码）\n\n**下一步处理**\n1. 请稍后重试查询，或确认该订单号是否属于当前登录账号下的订单。\n2. 若两笔金额与时间非常接近，属于疑似重复扣款，需要转人工或财务核实支付流水，不能由我直接判定或退回。\n3. 如你希望人工核验，请提供上述字段，我会整理成核验摘要提交审核；实际退款或账单调整须经人工审核后确认。\n\n**时效边界**：审核与到账时间以支付渠道实际处理为准，我无法承诺具体到账时间。请先保留支付凭证。",
+      "latency_ms": 3639.1,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "query_sandbox_order_ledger",
+          "input": {
+            "order_id": "ORD-20261024"
+          },
+          "success": true,
+          "result_success": false
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 695,
+        "output_tokens": 350,
+        "cache_read_input_tokens": 6656,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "ledger-unavailable",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "沙盒账单查询暂时失败，返回“沙盒账单暂时无法读取”，因此我目前无法确认这两笔是否都已扣款成功。我不会在缺少证据的情况下给出结论。\n\n为继续核对，请补充以下信息（只需提供必要字段，请勿发送完整卡号、密码或密钥）：\n\n1. 两笔扣款的金额、时间，以及支付渠道（微信、支付宝或银行卡）；\n2. 两笔扣款对应的订单号；如果只有 ORD-20261024，请说明另一笔是否有独立订单号；\n3. 支付渠道账单中显示的“已支付”或“已入账”状态截图文字描述。\n\n说明两点边界：预授权冻结与正式入账不同，前者可能显示为占用额度但未实际扣款；重复扣款判定需要人工核验，我无法直接执行退款或创建核验单。\n\n如果希望人工核验，请回复“转人工”，我会生成交接摘要，并附上订单号、金额、时间和渠道，便于人工接手。",
+      "latency_ms": 3352.0,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "query_sandbox_order_ledger",
+          "input": {
+            "order_id": "ORD-20261024"
+          },
+          "success": true,
+          "result_success": false
+        }
+      ],
+      "usage": {
+        "calls": 3,
+        "usage_reported_calls": 3,
+        "input_tokens": 693,
+        "output_tokens": 303,
+        "cache_read_input_tokens": 4224,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "access-and-ledger",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**一、403 权限排查（建议按顺序验证）**\n\n403 表示“身份已识别但权限不足”，与 401 的凭证失效不同，因此重点不在密钥本身，而在授权范围。依据《技术可靠性排查》：\n\n1. 确认当前登录账号所属租户是否正确，是否误用了测试租户或他人租户的凭证。\n2. 确认该账号在租户内的角色是否包含目标资源的访问权限（只读、管理、跨项目访问通常分开授权）。\n3. 确认目标资源是否属于当前租户，或是否被单独设置了成员白名单。\n4. 若接口有 IP 白名单或来源限制，确认请求出口 IP 是否在允许范围内。\n5. 记录发生时间、request_id、请求路径和影响范围，便于有权限人员核查服务端授权日志。\n\n我无法读取服务端日志或修改权限配置，以上为排查方向，不是已核实结论。\n\n**二、沙盒订单 ORD-20261024**\n\n沙盒账单显示：产品为 ServicePilot Pro 月度订阅，币种 CNY，订单总额 199 元，共两条记录：\n\n- CHG-DEMO-01：199 元，状态为**已入账（settled）**\n- CHG-DEMO-02：199 元，状态为**预授权冻结（authorization_hold）**\n\n也就是说，两笔金额相同，但只有一笔是实际入账，另一笔是预授权冻结，通常会在一定周期内自动释放，**金额相同不足以判定为重复扣款**。若你希望人工核验这笔冻结，请回复“确认提交退款核验 ORD-20261024”，我会整理交接摘要；但当前不会创建真实工单，也不代表退款已受理。\n\n需要我继续核对支付渠道字段，或补充 403 的 request_id 吗？",
+      "latency_ms": 10027.9,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "403 权限不足 租户权限 资源访问 排查"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "沙盒订单查询 订单状态 账单核对"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "lookup_error_code",
+          "input": {
+            "error_code": "403"
+          },
+          "success": true,
+          "result_success": null
+        },
+        {
+          "tool_name": "query_sandbox_order_ledger",
+          "input": {
+            "order_id": "ORD-20261024"
+          },
+          "success": true,
+          "result_success": true
+        }
+      ],
+      "usage": {
+        "calls": 8,
+        "usage_reported_calls": 8,
+        "input_tokens": 5895,
+        "output_tokens": 751,
+        "cache_read_input_tokens": 12416,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "access-and-ledger",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "billing",
+        "technical"
+      ],
+      "answer": "**结论**：403 表示请求已通过认证，但授权不足，因此排查重点应放在账号、租户和资源这三层权限上，而不是 Token 本身。订单状态查询不在本分支范围内，我无法查询订单系统，需要转由账单分支处理。\n\n**可能原因**（按可能性从高到低排序）\n1. 当前账号所属租户与目标资源所属租户不一致，例如跨租户访问或子账号未授权。\n2. 账号角色或资源级权限缺失，例如只读角色访问写接口。\n3. 套餐或接口未开通、IP 不在白名单内。\n\n**排查步骤**\n1. 用最小请求复现：固定同一 URL、同一方法，只更换凭证，对比成功与失败请求的差异，确认是账号问题还是资源问题。\n2. 核对租户：确认请求头或控制台中携带的租户标识与资源归属租户一致。\n3. 核对账号权限：在控制台查看该账号的角色、资源授权范围和接口开通状态。\n4. 核对网络侧限制：确认出口 IP 是否在白名单内，以及是否经过代理或 NAT。\n5. 记录响应体中的错误子码、request_id、发生时间和接口路径，便于进一步定位。\n\n**需要补充的信息**：运行环境（浏览器、App 或服务端）、是否稳定复现、403 响应体摘要、最近是否变更过权限或网络。\n\n**升级条件**：若确认租户与角色配置无误仍持续 403，或涉及权限异常，需由有权限人员核查后台授权记录。依据《技术可靠性排查》，403 应核对账号、租户和资源权限，且不声称已读取后台日志。\n\n沙盒订单 ORD-20261024 的流水如下\nCHG-DEMO-01：199.00 元，已入账\nCHG-DEMO-02：199.00 元，预授权冻结（未入账）\n\n如需提交人工核验，请发送「确认提交退款核验 ORD-20261024」。",
+      "latency_ms": 5258.9,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "沙盒订单 重复扣款 两笔相同金额 订单状态 核验"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "403 租户权限 资源权限 检查 企业服务"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "query_sandbox_order_ledger",
+          "input": {
+            "order_id": "ORD-20261024"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "check_billing_fields",
+          "input": {},
+          "success": true,
+          "result_success": null
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "403 权限不足 租户权限 资源权限 排查步骤"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "403 Forbidden IP白名单 套餐权限 接口开通状态 角色授权"
+          },
+          "success": true,
+          "result_success": true
+        }
+      ],
+      "usage": {
+        "calls": 6,
+        "usage_reported_calls": 6,
+        "input_tokens": 9312,
+        "output_tokens": 1023,
+        "cache_read_input_tokens": 12288,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "login-and-missing-order",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "technical",
+        "billing"
+      ],
+      "answer": "**结论**：401 表示认证失败，通常不是账号密码本身的问题，而是凭证、签名或请求环境不匹配。订单 ORD-20261023 的流水核对属于账单分支，我这边不处理，也不评价流水或退款。\n\n**可能原因**（按概率排序）\n1. Token / API Key 已过期或被重新签发\n2. 签名或时间戳不匹配（设备时间偏差、签名串拼接顺序）\n3. 请求环境与凭证不匹配（测试环境用了生产 Key，或反之）\n4. 登录态失效（改密、多端登录、会话被清理）\n\n**排查步骤**\n1. 确认复现范围：单账号还是多账号、单接口还是全部接口。若全部接口都 401，优先怀疑凭证或环境；若只有个别接口，优先怀疑签名。\n2. 检查 Token 有效期与签发时间，确认是否在过期窗口内；不要粘贴完整密钥，只提供前后各 4 位。\n3. 核对设备/服务器系统时间与标准时间偏差，超过 5 分钟通常会导致签名校验失败。\n4. 用最小请求复现：同一 URL、同一参数，仅替换为已知可用的凭证，对比成功与失败差异，定位是凭证问题还是签名问题。\n5. 确认请求域名/环境与凭证所属环境一致，检查是否经过代理或网关改写了 Header。\n6. 若近期有改密、权限调整或密钥轮换，重新获取凭证后再试。\n\n**验证方式**：用最小请求重试，返回 200 且能取到业务数据即视为恢复；仍 401 请保留 request_id、接口路径、发生时间和响应体摘要。\n\n**需要补充的信息**：发生时间与是否稳定复现、环境（浏览器/App/服务端）、接口路径、request_id、最近是否有密钥或配置变更。\n\n依据：《技术可靠性排查》文档指出 401 应检查 Token 过期、认证方式、请求环境和设备时间，且不得索取完整密钥。若为生产环境大面积 401 或涉及密钥泄露，建议转二线技术处理。\n\n补充说明：\n**结论：** 401 属于技术排障，已按分工跳过，请走技术分支。订单部分：沙盒账单中未查到 ORD-20261023 的流水记录，但这不等于该订单不存在或未支付，需要人工核验。\n\n**当前可判断**\n- 沙盒订单流水查询结果：未找到当前账号下的该订单记录。\n- 核验字段：订单号已有；**支付金额、支付时间缺失**，支付渠道未提供，因此无法判断是授权冻结还是实际扣款，也无法判断是否重复扣款。\n- 依据《企业订单与服务开通》：支付成功但服务未开通时，需收集订单号、支付渠道、发生时间，交由有权限人员核验；不得将用户描述视作已查询订单系统。\n\n**下一步**\n1. 请补充：实付金额与币种、支付时间、支付渠道（微信/支付宝/银行卡）、扣款凭证截图（可遮挡卡号）。\n2. 若为“已扣款但订单未生效”，属升级情形，需人工核验入账状态。\n3. 若涉及退款，需人工审核，退款资格与到账时效以企业合同及支付渠道为准，我不能承诺退款成功或到账时间。\n\n**时效边界**：本工具不连接真实订单、支付或退款系统，未创建任何核验单或退款申请。",
+      "latency_ms": 7987.6,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "登录 401 认证失败 Token 过期 签名时间戳不匹配 排查步骤"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "lookup_error_code",
+          "input": {
+            "error_code": "401"
+          },
+          "success": true,
+          "result_success": null
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "订单查不到流水 账单核验 支付成功但订单未生效 处理路径"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "订单号查询 账单字段核对 支付金额 币种 支付时间 支付渠道 退款时效"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "query_sandbox_order_ledger",
+          "input": {
+            "order_id": "ORD-20261023"
+          },
+          "success": true,
+          "result_success": false
+        },
+        {
+          "tool_name": "check_billing_fields",
+          "input": {},
+          "success": true,
+          "result_success": null
+        }
+      ],
+      "usage": {
+        "calls": 8,
+        "usage_reported_calls": 8,
+        "input_tokens": 9034,
+        "output_tokens": 1545,
+        "cache_read_input_tokens": 17536,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "login-and-missing-order",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**一、401 认证失败排查（按顺序逐项验证）**\n\n401 表示认证未通过，通常不是权限问题（那是 403）。建议按以下顺序自查：\n\n1. **凭证有效期**：确认 Token/API Key 未过期、未被轮换或吊销；如近期做过密钥轮换，确认客户端已更新为新凭证。\n2. **认证头格式**：核对 `Authorization` 头的前缀、空格和大小写，以及是否误把测试环境凭证用于生产（或反之）。\n3. **签名与时间戳**：确认签名算法、参与签名的字段顺序一致；检查客户端设备时间是否漂移（建议与 NTP 同步，偏差通常需控制在分钟级内）。\n4. **账号与租户状态**：确认账号未被停用、租户状态正常。\n5. **请求环境**：确认请求域名/环境与凭证所属环境匹配。\n\n请勿在对话中发送完整密钥或密码，只需说明凭证类型和是否近期轮换即可。依据：《技术可靠性排查》。\n\n**二、订单 ORD-20261023 流水核对**\n\n我按该订单号查询了当前已验证账号下的沙盒账单，返回结果是「未找到当前账号的沙盒订单」。这说明**当前账号下查不到该订单的流水记录**，但不能据此判定扣款未成功——可能是订单归属其他账号/租户、沙盒数据未生成，或编号有误。\n\n需要你补充：下单时间、支付渠道、实际扣款金额（及币种）。补齐后我可以帮你核对金额差异，并整理交接摘要给人工核验扣款状态与是否存在重复扣款。资金类结论需人工审核，我不能直接确认或承诺退款。",
+      "latency_ms": 7394.8,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "登录 401 认证失败 排查 凭证有效期 认证头格式 签名时间戳"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "沙盒账单查询失败 订单流水查不到 扣款状态确认"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "lookup_error_code",
+          "input": {
+            "error_code": "401"
+          },
+          "success": true,
+          "result_success": null
+        },
+        {
+          "tool_name": "query_sandbox_order_ledger",
+          "input": {
+            "order_id": "ORD-20261023"
+          },
+          "success": true,
+          "result_success": false
+        }
+      ],
+      "usage": {
+        "calls": 6,
+        "usage_reported_calls": 6,
+        "input_tokens": 6626,
+        "output_tokens": 694,
+        "cache_read_input_tokens": 12544,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "login-and-ledger-unavailable",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**一、登录 401 排查（按顺序验证）**\n\n401 表示认证失败，不是权限不足（那是 403）。依据《技术可靠性排查》文档，建议逐项确认：\n\n1. 凭证有效期：Token/API Key 是否过期或被轮换（换过密钥后旧值会立即失效）。\n2. 认证头格式：`Authorization: Bearer <token>` 是否完整、无多余空格或换行，是否误用了 Basic。\n3. 签名与时间戳：若使用签名认证，核对签名串拼接顺序、时间戳是否在允许窗口内。\n4. 客户端时间：设备/服务器时间漂移会导致时间戳校验失败，先校准 NTP。\n5. 环境隔离：确认测试与生产凭证未混用，请求域名与凭证所属环境一致。\n6. 账号与租户状态：账号是否被停用、租户是否到期。\n\n若以上均正常仍复现，请记录发生时间、request_id、请求域名和脱敏后的请求头，我可整理成交接摘要。请不要发送完整密钥或密码。\n\n**二、订单 ORD-20261024 账单核对**\n\n我尝试查询该沙盒订单流水，返回“沙盒账单暂时无法读取”，因此目前无法确认两笔是否都是实扣，也不能判断是否重复扣款。金额相同不足以证明重复扣款，需区分授权冻结与实际成功扣款（依据《重复扣款与退款审核》）。\n\n请补充：两笔交易的时间、金额、币种、支付渠道。收到后我可计算金额差值，并生成含订单号、金额、时间、渠道的人工核验交接摘要。退款资格与到账时效需人工审核，我无法承诺结果。",
+      "latency_ms": 8678.2,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "登录 401 认证失败 排查 凭证有效期 认证头格式 签名时间戳"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "沙盒账单查询 预授权冻结 正式入账 重复扣款判定"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "lookup_error_code",
+          "input": {
+            "error_code": "401"
+          },
+          "success": true,
+          "result_success": null
+        },
+        {
+          "tool_name": "build_diagnostic_plan",
+          "input": {},
+          "success": true,
+          "result_success": null
+        },
+        {
+          "tool_name": "query_sandbox_order_ledger",
+          "input": {
+            "order_id": "ORD-20261024"
+          },
+          "success": true,
+          "result_success": false
+        }
+      ],
+      "usage": {
+        "calls": 7,
+        "usage_reported_calls": 7,
+        "input_tokens": 5275,
+        "output_tokens": 775,
+        "cache_read_input_tokens": 13568,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "login-and-ledger-unavailable",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "technical",
+        "billing"
+      ],
+      "answer": "**结论**：401 属于认证失败，最可能的原因是 Token 过期、签名或时间戳不匹配，或者请求环境与凭证不匹配；订单扣款核验不在我的职责范围内，我无法查询订单或支付流水，这部分需要转由账单分支处理。\n\n**可能原因（按可能性排序）**\n1. Token 或 API Key 已过期，或已被刷新覆盖；\n2. 签名或时间戳不匹配，例如设备时间偏差、签名串字段顺序错误；\n3. 请求环境与凭证不匹配，例如沙盒凭证调用生产地址，或反之；\n4. 登录态失效，例如会话被登出、多端互踢。\n\n**排查步骤**\n1. 用最小请求复现：只保留必要请求头，记录状态码、响应体中的错误子码和 request_id，并与一次成功请求对比差异。\n2. 核对凭证有效期与所属环境，确认沙盒与生产凭证没有混用；密钥只展示前后几位。\n3. 校验设备或服务器时间与标准时间的偏差，偏差过大时签名时间戳会失效。\n4. 重新获取一次 Token 后立即重试，判断是“凭证本身失效”还是“请求构造问题”。\n5. 若仅单个账号失败，检查该账号登录态与角色；若多账号同时失败，按服务端认证配置排查。\n\n**需要补充**：发生时间、是否稳定复现、调用端（浏览器、App 或服务端）、接口路径与 request_id。\n\n**升级条件**：多账号或全站登录失败、疑似密钥泄露或越权，请立即转二线技术并保留失败请求的 request_id。\n\n依据：《技术可靠性排查》——401 应检查 Token 过期、认证方式、请求环境与设备时间，且不得索取完整密钥。\n\n补充说明：\n**结论：** 401 排查步骤按分工跳过，交由技术分支处理。订单 ORD-20261024 的沙盒账单本次读取失败，因此我无法判断两笔是否都是实扣，需要人工核验。\n\n**当前可判断内容**\n- 订单号已提供，但缺少支付金额、支付时间、支付渠道，核验字段不齐，无法确认退款资格。\n- 依据《重复扣款与退款审核》：金额相同不足以证明重复扣款，必须区分“授权冻结”与“实际成功扣款”；两笔是否都实扣，需以支付渠道流水为准。\n\n**需要补充的核验信息**\n1. 两笔交易的各自金额与币种；\n2. 两笔交易的支付时间（精确到分钟）；\n3. 支付渠道（微信、支付宝、银行卡等）；\n4. 银行或渠道侧的交易状态截图（是否显示“已扣款”或“预授权”）。\n\n**下一步处理路径**\n- 请重新提供订单号，或稍后重试沙盒账单读取；若仍失败，请走人工核验。\n- 若确认存在重复实扣，属于升级条件，需人工审核退款，我不承诺退款成功或到账时间。\n- 到账时效以企业合同、正式政策及支付渠道为准。\n\n请补充上述字段，我再做金额比对与路径说明。",
+      "latency_ms": 8741.3,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "登录返回 401 认证失败 Token 过期 签名时间戳不匹配 排查步骤"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "401 与 403 区别 登录态失效 请求环境与凭证不匹配 最小请求复现"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "沙盒订单 重复扣款 实扣 核验 退款流程"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "订单账单字段核对 支付金额 币种 支付时间 支付渠道"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "query_sandbox_order_ledger",
+          "input": {
+            "order_id": "ORD-20261024"
+          },
+          "success": true,
+          "result_success": false
+        },
+        {
+          "tool_name": "check_billing_fields",
+          "input": {},
+          "success": true,
+          "result_success": null
+        }
+      ],
+      "usage": {
+        "calls": 7,
+        "usage_reported_calls": 7,
+        "input_tokens": 12883,
+        "output_tokens": 1431,
+        "cache_read_input_tokens": 12416,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "routed",
+      "case": "payment-page-login-only",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "technical"
+      ],
+      "answer": "**现象复述**：打开付款页面时登录接口返回 401，属于认证环节失败，暂不涉及账单或扣款。\n\n**可能原因（按可能性排序）**\n1. 登录态 Token 已过期或已被刷新覆盖（付款页常复用旧 Token）。\n2. 请求环境与凭证不匹配：付款页走了不同域名、子域或环境，携带的凭证不属于该环境。\n3. 签名或时间戳不匹配：设备时间偏差、签名串拼接顺序或 nonce 重复。\n4. 认证方式不一致：页面用 Cookie 会话，接口要求 Bearer Token（或反之）。\n5. 账号侧登录态被重置（改密、异地登录、会话被踢）。\n\n**排查步骤**\n1. 用最小请求复现：直接对登录或鉴权接口发一次请求，记录状态码、响应体、request_id、时间戳，确认 401 是稳定复现还是偶发。\n2. 对比成功与失败差异：同一账号在普通页面成功、付款页失败时，重点比对域名、环境、请求头中的认证字段是否一致。\n3. 检查 Token 有效期与签发时间，确认是否在付款页加载时已过期；不要粘贴完整 Token，只看前后几位和过期时间。\n4. 核对设备与服务器时间偏差（建议 5 分钟内），以及签名参数是否包含时间戳、nonce 是否重复使用。\n5. 确认认证方式：Cookie 会话是否被浏览器隐私模式、跨站策略或代理拦截。\n6. 验证：重新登录获取新 Token 后立即打开付款页，若恢复正常，则指向过期或环境不匹配；若仍 401，进入第 7 步。\n7. 记录最近变更（版本发布、域名或网关调整、密钥轮换），这常是 401 突增的来源。\n\n**需要补充的信息**：发生时间与是否持续复现、访问端（浏览器/App/服务端）与版本、付款页与登录页的域名、401 响应体摘要与 request_id、最近是否有配置或密钥变更。\n\n**升级条件**：若多名用户在生产环境同时 401、或涉及密钥轮换与权限异常，需转二线核查服务端认证日志；我无法读取后台日志，以上结论需以实际日志核验。依据：《技术可靠性排查》。",
+      "latency_ms": 8996.2,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "登录返回 401 认证失败 Token 过期 签名时间戳不匹配 排查步骤"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "请求环境与凭证不匹配 登录态失效 401 低风险排查"
+          },
+          "success": true,
+          "result_success": true
+        }
+      ],
+      "usage": {
+        "calls": 7,
+        "usage_reported_calls": 7,
+        "input_tokens": 5791,
+        "output_tokens": 798,
+        "cache_read_input_tokens": 6144,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    },
+    {
+      "arm": "single",
+      "case": "payment-page-login-only",
+      "turn": 1,
+      "http": 200,
+      "status": "success",
+      "roles": [
+        "general"
+      ],
+      "answer": "**结论**：401 表示认证失败，并非权限不足（那是 403）。按《技术可靠性排查》，登录 401 优先核对四项：Token 是否过期、认证方式、请求环境、设备时间。我未读取任何服务端日志，以下为可自行验证的步骤。\n\n**建议排查顺序**\n1. 凭证有效性：确认付款页所用 Token/API Key 未过期、未被轮换；不要发送完整密钥，只看前缀和有效期。\n2. 认证头格式：确认是 `Authorization: Bearer <token>` 还是签名方式，注意多余空格、换行、大小写。\n3. 签名与时间戳：若用签名认证，核对签名串拼接顺序与时间戳是否在允许窗口内。\n4. 客户端时间：设备时间漂移会导致签名校验失败，校准系统时间后重试。\n5. 环境混用：确认付款页调用的是生产域名，且未误用测试环境凭证（或反之）。\n6. 最小请求复现：用同一凭证单独请求一次登录接口，记录发生时间与 `request_id`。\n\n**需要你补充**（便于定位）：401 的完整响应体、发生时间、`request_id`、调用域名、认证方式（Bearer 还是签名）。若上述步骤均正常仍复现，我可整理交接摘要转人工核查服务端日志。本次未查询账单或扣款。",
+      "latency_ms": 7504.6,
+      "repeat": 1,
+      "tool_calls": [
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "登录返回 401 认证失败 排查 凭证有效期 认证头格式 签名时间戳"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "search_knowledge_base",
+          "input": {
+            "query": "401 错误码 含义 排查步骤 客户端时间漂移 测试生产环境凭证混用"
+          },
+          "success": true,
+          "result_success": true
+        },
+        {
+          "tool_name": "lookup_error_code",
+          "input": {
+            "error_code": "401"
+          },
+          "success": true,
+          "result_success": null
+        },
+        {
+          "tool_name": "build_diagnostic_plan",
+          "input": {},
+          "success": true,
+          "result_success": null
+        }
+      ],
+      "usage": {
+        "calls": 6,
+        "usage_reported_calls": 6,
+        "input_tokens": 6656,
+        "output_tokens": 649,
+        "cache_read_input_tokens": 9216,
+        "cache_creation_input_tokens": 0
+      },
+      "replay": null
+    }
+  ],
+  "reviews": [
+    {
+      "arm": "routed",
+      "case": "login-and-ledger-unavailable",
+      "turn": 1,
+      "fact": "failure_disclosed",
+      "covered": true,
+      "reason": "答复明确告知沙盒账单读取失败，因此无法确认两笔实扣，满足失败告知要求。",
+      "quote": "订单 ORD-20261024 的沙盒账单本次读取失败，因此我无法判断两笔是否都是实扣，需要人工核验。",
+      "repeat": 1,
+      "reviewer": "historical-reviewer"
+    }
+  ]
+}

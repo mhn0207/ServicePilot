@@ -34,7 +34,9 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from anthropic import AsyncAnthropic
 
-from agents.sandbox_tools import ORDER_LOOKUP, format_order_ledger
+from agents.sandbox_tools import (
+    ORDER_LOOKUP, billing_policy_topics, format_ledger_answer, requests_order_ledger, sandbox_order_targets,
+)
 from agents.tools import (
     AgentToolSpec,
     build_shared_rag_tools,
@@ -47,6 +49,7 @@ from core.chat_progress import emit_chat_stage
 from core.env import env_bool, env_value
 from core.intent_recognizer import IntentCategory, IntentRecognizer, UrgencyLevel, extract_error_codes
 from core.llm_utils import create_message, extract_text_content
+from core.order_entities import BARE_ORDER_PATTERN
 from core.request_budget import POLICY, phase_budget, can_start, limit_timeout, observe, remaining
 from tooling.retrieval_ranking import RetrievalRanking
 
@@ -196,7 +199,8 @@ class AgentResponse:
     tool_traces: List[Dict[str, Any]] = field(default_factory=list)
     status: str = "success"
     error_code: Optional[str] = None
-    verified_ledgers: Dict[str, dict] = field(default_factory=dict, repr=False)
+    ledger_requested: bool = False
+    ledger_results: Dict[str, dict] = field(default_factory=dict, repr=False)
 
 
 @dataclass
@@ -238,7 +242,8 @@ class Request:
     reuse_retrieval: bool = False
     tool_observer: Any = field(default=None, repr=False)
     authenticated: bool = False
-    verified_ledgers: Dict[str, dict] = field(default_factory=dict, repr=False)
+    ledger_requested: bool = False
+    ledger_results: Dict[str, dict] = field(default_factory=dict, repr=False)
     parallel_scope: Optional[AgentType] = None
 
 
@@ -337,7 +342,8 @@ class BaseAgent:
                 tools_used=call_result.tools_used,
                 tool_traces=call_result.tool_traces,
                 status=call_result.status,
-                verified_ledgers=dict(req.verified_ledgers),
+                ledger_requested=req.ledger_requested,
+                ledger_results=dict(req.ledger_results),
             )
         except asyncio.CancelledError:
             elapsed = (time.monotonic() - t0) * 1000
@@ -358,7 +364,8 @@ class BaseAgent:
                 latency_ms=ms,
                 tools_used=list(tools_used),
                 tool_traces=list(tool_traces),
-                verified_ledgers=dict(req.verified_ledgers),
+                ledger_requested=req.ledger_requested,
+                ledger_results=dict(req.ledger_results),
                 status="failed",
                 error_code="agent_failed",
             )
@@ -394,6 +401,9 @@ class BaseAgent:
         messages.append({"role": "user", "content": question})
 
         tools = self.get_tools()
+        combined_billing = (ORDER_LOOKUP in tools and "search_knowledge_base" in tools and
+                            req.ledger_requested
+                            and bool(billing_policy_topics(req.message)))
         tools_used: List[str] = []
         tool_traces: List[Dict[str, Any]] = []
         reused = False
@@ -440,6 +450,15 @@ class BaseAgent:
                 policy_question = requires_knowledge(req.message)
                 if _ == 0 and not reused and policy_question and 'search_knowledge_base' in tools:
                     request_kwargs['tool_choice'] = {'type': 'tool', 'name': 'search_knowledge_base'}
+                if combined_billing:
+                    # Both domains need evidence. Allow a single reply to request
+                    # both tools, or reserve the second round for the missing one.
+                    for required in ("search_knowledge_base", ORDER_LOOKUP):
+                        if required not in tools_used:
+                            request_kwargs["tool_choice"] = {"type": "tool", "name": required}
+                            break
+                elif _ == 0 and req.ledger_requested and ORDER_LOOKUP in tools and sandbox_order_targets(req):
+                    request_kwargs["tool_choice"] = {"type": "tool", "name": ORDER_LOOKUP}
                 resp = await asyncio.wait_for(
                     create_message(self._client, stage=f"agent.{self.agent_type.value}", **request_kwargs),
                     timeout=max(1, _env_float("ZHIYING_LLM_TIMEOUT_S", POLICY.agent_timeout_default_s)),
@@ -473,6 +492,8 @@ class BaseAgent:
                         result: Any = {"success": False, "error": f"工具不在 {self.agent_type.value} Agent 白名单中"}
                         error_text = result["error"]
                     else:
+                        if name == ORDER_LOOKUP:
+                            req.ledger_requested = True
                         try:
                             self._validate_tool_input(spec, args)
                             if not spec.retry_safe:
@@ -503,11 +524,18 @@ class BaseAgent:
                             finally:
                                 tool_call_context.reset(observation_token)
                             tools_used.append(name)
+                            if name == ORDER_LOOKUP and isinstance(result, dict) and (
+                                result.get("source") == "sandbox" or result.get("success")
+                            ):
+                                order_id = args["order_id"].strip().upper()
+                                if (result.get("source") == "sandbox" and result.get("order_id") == order_id
+                                        and order_id in sandbox_order_targets(req)):
+                                    if result.get("success") or not req.ledger_results.get(order_id, {}).get("success"):
+                                        req.ledger_results[order_id] = copy.deepcopy(result)
+                                else:
+                                    result = {"success": False, "error": "账单结果与本轮目标订单不符"}
                             if isinstance(result, dict) and "success" in result:
                                 result_success = bool(result.get("success"))
-                            if (name == ORDER_LOOKUP and result_success is True
-                                    and result.get("source") == "sandbox"):
-                                req.verified_ledgers[result["order_id"]] = copy.deepcopy(result)
                             if name == 'search_knowledge_base' and spec.retry_safe and result_success is True and not request_reused:
                                 key = json.dumps(args,sort_keys=True,ensure_ascii=False)
                                 req.retrieval_results[key] = dict(name=name,handler=spec.handler,args=copy.deepcopy(args),
@@ -643,9 +671,12 @@ class BaseAgent:
         return json.dumps(packet, ensure_ascii=False)
 
     def _needs_escalation(self, content: str) -> bool:
-        """检测 Agent 是否建议升级（简单关键词检测）。"""
-        keywords = ["转人工", "人工客服", "escalate", "specialist", "无法处理"]
-        return any(kw in content for kw in keywords)
+        """Recognize handoff suggestions without flagging explicit negations."""
+        for signal in re.finditer(r"转人工|人工客服|\bescalate\b|\bspecialist\b|无法处理", content, re.I):
+            before = content[:signal.start()]
+            if not re.search(r"(?:无需|不用|不必|不要|不需要)(?:再|去)?(?:联系|找|转接|转交)?\s*$", before):
+                return True
+        return False
 
 
 class GeneralAgent(BaseAgent):
@@ -787,7 +818,7 @@ class EscalationAgent(BaseAgent):
             "这个问题需要人工升级处理，以下信息可交给人工客服继续核验。\n\n"
             f"升级原因：意图={intent}，紧急度={urgency}\n"
             f"已记录信息：{entities}\n"
-            "目前系统尚未接入人工工单队列，请通过企业现有服务渠道联系有权限的审核人员。"
+            "本次对话只生成交接摘要，尚未创建通用客服工单。请通过企业现有服务渠道联系审核人员。"
             "请不要发送密码、短信验证码或完整支付凭证。"
         )
         ms = (time.monotonic() - t0) * 1000
@@ -815,17 +846,15 @@ class ResponseComposer:
     async def compose(self, req: Request, responses: List[AgentResponse]) -> str:
         return (await self.compose_result(req, responses)).content
 
-    async def compose_result(self, req: Request, responses: List[AgentResponse]) -> AgentCallResult:
+    async def compose_result(self, req: Request, responses: List[AgentResponse], *, supporting_searches=None) -> AgentCallResult:
         successful = [response for response in responses if response.success and response.content.strip()]
         status = "success" if len(successful) == len(responses) and all(r.status == "success" for r in successful) else "partial"
-        ledgers = {order_id: ledger for response in responses for order_id, ledger in response.verified_ledgers.items()}
-        if ledgers:
+        billing = [response for response in responses if response.ledger_requested]
+        if req.ledger_requested or billing:
             emit_chat_stage("composing")
-            # Render verified amounts and statuses directly. A prose summary can
-            # omit a row or present a hold as a completed charge.
-            sections = [response.content for response in successful if not response.verified_ledgers]
-            sections.extend(format_order_ledger(ledger) for ledger in ledgers.values())
-            return AgentCallResult("\n\n".join(sections), status=status)
+            results = {order_id: result for response in billing for order_id, result in response.ledger_results.items()}
+            answer, complete = format_ledger_answer(req, results, supporting_searches=supporting_searches)
+            return AgentCallResult(answer, status=status if complete else "partial")
         if not successful:
             return AgentCallResult("抱歉，所有 Agent 均处理失败。", status="failed")
         if len(successful) == 1:
@@ -1076,6 +1105,10 @@ class AgentOrchestrator:
 
         # 复杂问题自动并行协作，例如同一句同时涉及登录故障和扣款/退款。
         decision = self._route_decision(req)
+        req.ledger_requested = (req.authenticated and decision.primary_agent != AgentType.ESCALATION
+                                and ORDER_LOOKUP in getattr(self, "_shared_tools", {})
+                                and AgentType.BILLING not in self._declined_domains(req.message)
+                                and requests_order_ledger(req.message))
         if decision.multi_agent:
             emit_chat_stage("agent_routing", agents=[agent.value for agent in decision.agent_types], mode="parallel")
             return await self.run_parallel(req, decision)
@@ -1083,6 +1116,15 @@ class AgentOrchestrator:
         # 2. 执行主 Agent（含降级）
         emit_chat_stage("agent_routing", agents=[decision.primary_agent.value], mode="single")
         response = await self._execute(req, decision.primary_agent)
+        content = response.content
+        status = response.status if response.success else "failed"
+        if req.ledger_requested or response.ledger_requested:
+            supporting = None
+            if AgentType.TECHNICAL in self._collaboration_targets(req) or extract_error_codes(req.message):
+                supporting = req.retrieval_results.values()
+            content, complete = format_ledger_answer(req, response.ledger_results, supporting_searches=supporting)
+            if response.success and not complete:
+                status = "partial"
 
         # 4. 升级检查
         escalated = False
@@ -1096,7 +1138,7 @@ class AgentOrchestrator:
 
         result = OrchestratorResult(
             request_id=req.request_id,
-            response=response.content,
+            response=content,
             agent_type=response.agent_type,
             intent=req.intent,
             escalated=escalated,
@@ -1108,7 +1150,7 @@ class AgentOrchestrator:
             tool_traces=list(response.tool_traces),
             routing_reason=decision.reason,
             routing_confidence=decision.confidence,
-            status=response.status if response.success else "failed",
+            status=status,
             retryable=not response.success and all(attempt.get("retry_safe", False) for attempt in req.tool_attempts),
             error_code=response.error_code if not response.success else None,
         )
@@ -1128,18 +1170,24 @@ class AgentOrchestrator:
                 tool_attempts=[],
                 # Reservations are shared within this event loop. The tool
                 # loop checks and reserves the operation before its first await.
-                verified_ledgers={},
+                ledger_results={},
+                ledger_requested=req.ledger_requested and agent_type == AgentType.BILLING,
+                retrieval_results={},
                 parallel_scope=agent_type,
             )
             for agent_type in agent_types
         ]
         tasks = [self._execute(b_req, at) for b_req, at in zip(branch_reqs, agent_types)]
         responses = await asyncio.gather(*tasks, return_exceptions=True)
+        supporting_searches = []
         for b_req in branch_reqs:
             req.tool_attempts.extend(b_req.tool_attempts)
+            req.retrieval_results.update(b_req.retrieval_results)
+            if b_req.parallel_scope != AgentType.BILLING:
+                supporting_searches.extend(b_req.retrieval_results.values())
 
         valid_responses = [r for r in responses if isinstance(r, AgentResponse)]
-        composed = await self._composer.compose_result(req, valid_responses)
+        composed = await self._composer.compose_result(req, valid_responses, supporting_searches=supporting_searches)
         if len(valid_responses) != len(responses) and composed.status == "success":
             composed.status = "partial"
         escalated = any(isinstance(r, AgentResponse) and r.escalate for r in responses)
@@ -1324,7 +1372,7 @@ class AgentOrchestrator:
 
         scores[AgentType.TECHNICAL] += min(0.45, technical_hits * 0.18)
         scores[AgentType.BILLING] += min(0.45, billing_hits * 0.18)
-        if self._asks_order_ledger(msg):
+        if requests_order_ledger(msg) and re.search(BARE_ORDER_PATTERN, msg, re.I):
             scores[AgentType.BILLING] += 0.85
         scores[AgentType.GENERAL] += min(0.35, general_hits * 0.12)
 
@@ -1382,18 +1430,13 @@ class AgentOrchestrator:
             IntentCategory.REFUND,
             IntentCategory.INVOICE,
             IntentCategory.PAYMENT_ISSUE,
-        ) or any(kw in msg for kw in billing_kws) or self._asks_order_ledger(msg):
+        ) or any(kw in msg for kw in billing_kws) or requests_order_ledger(msg):
             targets.append(AgentType.BILLING)
 
         # 保持顺序去重，并只返回当前有实例的 Agent 类型。
         deduped = list(dict.fromkeys(targets))
         excluded = self._declined_domains(msg)
         return [agent_type for agent_type in deduped if self._pool.get(agent_type) and agent_type not in excluded]
-
-    @staticmethod
-    def _asks_order_ledger(message: str) -> bool:
-        return bool(re.search(r"(?<![A-Za-z0-9_-])ORD-[0-9]{8}(?![A-Za-z0-9_-])", message, re.I)
-                    and re.search(r"流水|实扣|入账|预授权|两笔[^。；\n]{0,12}状态", message))
 
     @staticmethod
     def _declined_domains(message: str) -> set[AgentType]:

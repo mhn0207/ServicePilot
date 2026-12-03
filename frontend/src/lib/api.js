@@ -2,24 +2,43 @@ import { pollEvaluation } from './evaluationJobs.js'
 const DEFAULT_API_URL = runtimeConfig().servicepilotApiUrl || runtimeConfig().zhiyingApiUrl || import.meta.env?.VITE_PYTHON_API_URL || '/api/servicepilot'
 const SETTINGS_KEY = 'servicepilot.frontend.settings'
 const LEGACY_SETTINGS_KEY = 'zhiying.frontend.settings'
+const TAB_SETTINGS_KEY = 'servicepilot.frontend.tab'
 
 export function createInitialSettings() {
-  const saved = readSettings()
-  return {
+  const saved = readSettings(true) || readSettings() || {}
+  const settings = {
     pythonToken: '',
     endpoint: saved.endpoint || saved.endpoints?.python || DEFAULT_API_URL,
     userId: saved.userId || 'u1001',
     conversationId: saved.backend && saved.backend !== 'python' ? '' : saved.conversationId || ''
   }
+  saveTabSettings(settings)
+  return settings
 }
 
 export function saveSettings(settings) {
-  const { endpoint, userId, conversationId } = settings
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify({ endpoint, userId, conversationId }))
+  const { endpoint, userId } = settings
+  saveTabSettings(settings)
+  try { globalThis.localStorage?.setItem(SETTINGS_KEY, JSON.stringify({ endpoint, userId })) }
+  catch { /* The current tab still works with browser storage disabled. */ }
+}
+
+function saveTabSettings({ endpoint, userId, conversationId }) {
+  try { globalThis.sessionStorage?.setItem(TAB_SETTINGS_KEY, JSON.stringify({ endpoint, userId, conversationId })) }
+  catch { /* Session state remains usable in memory. */ }
 }
 
 export function apiBaseUrl(settings) {
   return normalizeBaseUrl(settings.endpoint || DEFAULT_API_URL)
+}
+
+export function serviceOrigin(endpoint) {
+  try {
+    const url = new URL(endpoint, globalThis.location?.href || 'http://localhost/')
+    return ['http:', 'https:'].includes(url.protocol) ? url.origin : null
+  } catch {
+    return null
+  }
 }
 
 export async function requestHealth(settings) {
@@ -27,7 +46,7 @@ export async function requestHealth(settings) {
 }
 
 export async function requestHistory(settings) {
-  const query = new URLSearchParams({ conv_id: settings.conversationId, user_id: settings.userId })
+  const query = new URLSearchParams({ conv_id: settings.conversationId, user_id: settings.userId, include_request_ids: 'true' })
   return requestFor(settings, `/conversation/history?${query}`)
 }
 
@@ -59,23 +78,86 @@ export async function deleteKnowledgeDocument(settings, documentId, version) {
   return requestFor(settings, `/knowledge/documents/${encodeURIComponent(documentId)}?${new URLSearchParams({expected_version:version})}`, {method:'DELETE'})
 }
 
-export async function runEvaluation(settings, body = null, options = {}) {
-  const taskKey = `zhiying.eval:python:${apiBaseUrl(settings)}:${settings.userId}`
-  const savedJob = sessionStorage.getItem(taskKey)
-  const initial = savedJob ? {job_id: savedJob, status: 'queued', completed: 0, total: 0} : await requestFor(settings, '/eval/run', {
+export function requestReviewQueue(settings, status, offset, limit) {
+  const query = new URLSearchParams({ status, offset: String(offset), limit: String(limit) })
+  return requestFor(settings, `/admin/refund-reviews?${query}`)
+}
+
+export function requestReview(settings, id, admin = false) {
+  const scope = admin ? 'admin' : 'sandbox'
+  return requestFor(settings, `/${scope}/refund-reviews/${encodeURIComponent(id)}`)
+}
+
+export function decideReview(settings, id, decision, reason) {
+  return requestFor(settings, `/admin/refund-reviews/${encodeURIComponent(id)}/decision`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: body ? JSON.stringify(body) : undefined
+    body: JSON.stringify({ decision, reason })
   })
-  if (!initial.job_id) throw new Error('评测接口未返回任务 ID')
-  sessionStorage.setItem(taskKey, initial.job_id)
+}
+
+export async function runEvaluation(settings, body = null, options = {}) {
+  const payload = body == null ? undefined : JSON.stringify(body, (_, value) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return value
+    return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
+  })
+  const scope = [apiBaseUrl(settings), settings.userId, settings.pythonToken || '', payload ?? null]
+  const taskKey = 'servicepilot.eval:' + await sha256(JSON.stringify(scope))
+  let operation = JSON.parse(sessionStorage.getItem(taskKey) || 'null')
+  if (options.replaceUnknownJobId) {
+    if (!operation?.outcomeUnknown || operation.jobId !== options.replaceUnknownJobId) {
+      throw new Error('原评测绑定已变化，请先查询当前任务。')
+    }
+    sessionStorage.removeItem(taskKey)
+    operation = null
+  }
+  if (!operation) {
+    operation = { id: newRequestId(), createdAt: Date.now() }
+    // Old bindings identify a typed user name, not the account that submitted the job.
+    const legacyKey = `zhiying.eval:python:${apiBaseUrl(settings)}:${settings.userId}`
+    const legacyJob = !body && sessionStorage.getItem(legacyKey)
+    if (legacyJob) {
+      sessionStorage.removeItem(legacyKey)
+      throw new Error('旧版任务未记录所属访问令牌，无法在此账号恢复。再次点击将开始一轮新评测，可能再次计费。')
+    }
+    sessionStorage.setItem(taskKey, JSON.stringify(operation))
+  }
+  function isSameOperation() {
+    return JSON.parse(sessionStorage.getItem(taskKey) || 'null')?.id === operation.id
+  }
+  if (!operation.jobId && Date.now() - operation.createdAt >= 24 * 60 * 60 * 1000) {
+    sessionStorage.removeItem(taskKey)
+    throw new Error('上次提交已超过 24 小时，执行结果未知。再次点击将开始一轮新评测，可能再次计费。')
+  }
+  let initial = {job_id: operation.jobId, status: 'queued', completed: 0, total: 0}
   try {
+    if (!operation.jobId) {
+      initial = await requestFor(settings, '/eval/run', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': operation.id }, body: payload
+      })
+      if (!initial?.job_id) throw new Error('评测接口未返回任务 ID')
+      operation.jobId = initial.job_id
+      if (isSameOperation()) sessionStorage.setItem(taskKey, JSON.stringify(operation))
+    }
     const result = await pollEvaluation(initial, jobId => requestFor(settings,
       `/eval/jobs/${encodeURIComponent(jobId)}`), options)
-    if (result) sessionStorage.removeItem(taskKey)
+    if (result && isSameOperation()) sessionStorage.removeItem(taskKey)
     return result
   } catch (error) {
-    if (error.terminal || error.status === 404) sessionStorage.removeItem(taskKey)
+    if (error.code === 'eval_outcome_unknown') {
+      operation.outcomeUnknown = true
+      if (isSameOperation()) sessionStorage.setItem(taskKey, JSON.stringify(operation))
+    } else if (error.status === 503 && error.code === 'eval_submission_pending') {
+      delete operation.jobId
+      if (isSameOperation()) sessionStorage.setItem(taskKey, JSON.stringify(operation))
+      error.message = '原评测尚未确认开始。再次点击运行评测会使用原操作编号。'
+    } else if (error.terminal || [404, 409, 410].includes(error.status)) {
+      if (isSameOperation()) sessionStorage.removeItem(taskKey)
+      if (error.status === 409) error.message = '原提交编号与评测内容不符。再次点击将开始一轮新评测，可能再次计费。'
+      if ([404, 410].includes(error.status)) error.message = '原评测任务已过期或不存在。再次点击将开始一轮新评测，可能再次计费。'
+    } else if (!operation.jobId && (!error.status || error.status >= 500)) {
+      error.message = `提交结果未知，再次运行会使用原提交编号核对：${error.message}`
+    }
     throw error
   }
 }
@@ -88,8 +170,7 @@ export async function requestSearch(settings, query, topK = 5) {
 }
 
 export async function ragTaskKey(settings) {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(settings.pythonToken || ''))
-  const identity = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, '0')).join('')
+  const identity = await sha256(settings.pythonToken || '')
   return `zhiying.eval:rag:agent-dev-v1:${apiBaseUrl(settings)}:${settings.userId}:${identity}`
 }
 
@@ -132,29 +213,82 @@ export async function runRagEvaluation(settings, options = {}, resumeOnly = fals
   }
 }
 
-export async function requestChat(settings, message, { onStage, signal } = {}) {
+async function sha256(value) {
+  const bytes = new TextEncoder().encode(value)
+  const digest = crypto.subtle
+    ? new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+    : (await import('@noble/hashes/sha2.js')).sha256(bytes)
+  return hex(digest)
+}
+
+function hex(bytes) {
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
+export function newRequestId() {
+  if (crypto.randomUUID) return crypto.randomUUID()
+  // getRandomValues also works on plain HTTP. Encode the version and variant of UUID v4.
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6] & 0x0f) | 0x40
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const id = hex(bytes)
+  return [id.slice(0, 8), id.slice(8, 12), id.slice(12, 16), id.slice(16, 20), id.slice(20)].join('-')
+}
+
+function chatScope(settings) {
+  return [apiBaseUrl(settings), settings.userId, settings.pythonToken || '', settings.conversationId || '']
+}
+
+async function chatAttemptKey(settings) {
+  return 'servicepilot.chat.v2:' + await sha256(JSON.stringify(chatScope(settings)))
+}
+
+function readAttempt(key) {
+  let attempt = chatAttempts.get(key)
+  try { attempt ??= JSON.parse(globalThis.sessionStorage?.getItem(key) || 'null') }
+  catch { /* The in-memory record still works with storage disabled. */ }
+  return typeof attempt?.id === 'string' && attempt.expiresAt > Date.now() ? attempt : null
+}
+
+function saveAttempt(key, attempt) {
+  if (attempt) chatAttempts.set(key, attempt)
+  else chatAttempts.delete(key)
+  try {
+    if (attempt) globalThis.sessionStorage?.setItem(key, JSON.stringify(attempt))
+    else globalThis.sessionStorage?.removeItem(key)
+  } catch { /* Retain the record in memory when browser storage is unavailable. */ }
+}
+
+export async function recoverableChatId(settings, message) {
+  if (!message) return null
+  const pending = readAttempt(await chatAttemptKey(settings))
+  if (pending) return pending.messageHash === await sha256(message) ? pending.id : null
+  // A tab upgraded with an unfinished pre-v2 turn can explicitly recover it once.
+  const legacyKey = 'servicepilot.chat:' + await sha256(JSON.stringify([...chatScope(settings), message]))
+  return readAttempt(legacyKey)?.id ?? null
+}
+
+export async function requestChat(settings, message, { onStage, signal, retryId } = {}) {
   const payload = buildChatPayload(settings, message)
-  const scope = JSON.stringify([apiBaseUrl(settings), settings.userId, settings.pythonToken || '',
-    settings.conversationId || '', message])
-  const digest = crypto.subtle && await crypto.subtle.digest('SHA-256', new TextEncoder().encode(scope))
-  const storageKey = digest && 'servicepilot.chat:' + Array.from(new Uint8Array(digest),
-    byte => byte.toString(16).padStart(2, '0')).join('')
-  const attemptKey = storageKey || scope
-  let attempt = chatAttempts.get(attemptKey)
-  if (!attempt && storageKey) {
-    try {
-      attempt = JSON.parse(globalThis.sessionStorage?.getItem(storageKey) || 'null')
-    } catch { /* Storage may be unavailable in private environments. */ }
+  const key = await chatAttemptKey(settings)
+  const messageHash = await sha256(message)
+  let previous = readAttempt(key)
+  let legacyKey
+  if (retryId && !previous) {
+    legacyKey = 'servicepilot.chat:' + await sha256(JSON.stringify([...chatScope(settings), message]))
+    previous = readAttempt(legacyKey)
   }
-  if (typeof attempt?.id !== 'string' || !(attempt.expiresAt > Date.now())) {
-    attempt = { id: crypto.randomUUID(), expiresAt: Date.now() + 24 * 60 * 60 * 1000 }
+  if (retryId && (previous?.id !== retryId || (previous.messageHash && previous.messageHash !== messageHash))) {
+    throw Object.assign(new Error('原请求已过期或与当前消息不符。请先核对会话记录，再决定是否重新发送。'), {
+      retryable: false
+    })
   }
-  chatAttempts.set(attemptKey, attempt)
-  if (storageKey) {
-    try {
-      globalThis.sessionStorage?.setItem(storageKey, JSON.stringify(attempt))
-    } catch { /* Keep the in-memory attempt when storage is unavailable. */ }
+  const attempt = {
+    id: retryId || newRequestId(), messageHash,
+    expiresAt: retryId ? previous.expiresAt : Date.now() + 24 * 60 * 60 * 1000
   }
+  saveAttempt(key, attempt)
+  if (legacyKey) saveAttempt(legacyKey, null)
   payload.client_request_id = attempt.id
   const timeout = AbortSignal.timeout(55000)
   const options = {
@@ -163,18 +297,23 @@ export async function requestChat(settings, message, { onStage, signal } = {}) {
     body: JSON.stringify(payload),
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout
   }
-  const raw = onStage
-    ? await requestStreamingChat(settings, options, onStage)
-    : await requestFor(settings, '/chat', options)
-  if (raw?.status !== 'failed' && chatAttempts.get(attemptKey) === attempt) {
-    chatAttempts.delete(attemptKey)
-    if (storageKey) {
-      try {
-        globalThis.sessionStorage?.removeItem(storageKey)
-      } catch { /* The in-memory attempt was already cleared. */ }
+  let raw, replayed = false
+  try {
+    raw = onStage
+      ? await requestStreamingChat(settings, options, stage => {
+        if (stage.step === 'replayed') replayed = true
+        onStage(stage)
+      })
+      : await requestFor(settings, '/chat', options)
+  } catch (error) {
+    error.clientRequestId = attempt.id
+    if ((error.retryable === false || (error.status && error.status < 500)) && readAttempt(key)?.id === attempt.id) {
+      saveAttempt(key, null)
     }
+    throw error
   }
-  return normalizeChatResponse(raw)
+  if (raw?.status !== 'failed' && readAttempt(key)?.id === attempt.id) saveAttempt(key, null)
+  return { ...normalizeChatResponse(raw), clientRequestId: attempt.id, replayed }
 }
 
 async function requestStreamingChat(settings, options, onStage) {
@@ -324,6 +463,7 @@ async function readJsonResponse(response) {
     const detail = typeof data === 'string' ? data : JSON.stringify(data)
     const error = new Error(`${response.status} ${response.statusText}: ${detail}`)
     error.status = response.status
+    error.code = data?.code
     error.retryable = data?.retryable
     throw error
   }
@@ -334,13 +474,14 @@ function normalizeBaseUrl(value) {
   return String(value || '').replace(/\/+$/, '')
 }
 
-function readSettings() {
+function readSettings(tab = false) {
   try {
-    const raw = localStorage.getItem(SETTINGS_KEY) || localStorage.getItem(LEGACY_SETTINGS_KEY) || '{}'
+    const raw = tab ? globalThis.sessionStorage?.getItem(TAB_SETTINGS_KEY)
+      : globalThis.localStorage?.getItem(SETTINGS_KEY) || globalThis.localStorage?.getItem(LEGACY_SETTINGS_KEY)
     const saved = JSON.parse(raw)
-    return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {}
+    return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : null
   } catch {
-    return {}
+    return null
   }
 }
 

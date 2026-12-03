@@ -1,6 +1,7 @@
 """HTTP 链路回归：使用 Redis 协议模拟器验证锁、事务、记忆和幂等行为。"""
 import asyncio
 import json
+import os
 import sqlite3
 import sys
 import time
@@ -125,6 +126,339 @@ def sandbox_review_ids(store):
         return [row[0] for row in db.execute("SELECT review_id FROM refund_reviews")]
 
 
+@pytest.fixture
+def reviewers(sandbox, monkeypatch):
+    accounts = json.loads(os.environ["SERVICEPILOT_API_TOKENS"])
+    headers = []
+    for name in ("reviewer-a", "reviewer-b"):
+        token = f"{name}-sandbox-test-0123456789"
+        accounts[token] = {"user_id": name, "role": "admin"}
+        headers.append({"Authorization": f"Bearer {token}"})
+    monkeypatch.setenv("SERVICEPILOT_API_TOKENS", json.dumps(accounts))
+    return headers
+
+
+@pytest.mark.asyncio
+async def test_human_refund_review_round_trip(services, sandbox, reviewers):
+    _, _, model, http = services
+    store, owner, other = sandbox
+    a, b = reviewers
+    command = f"确认提交退款核验 {DEMO_ORDER_ID}"
+    submissions = await asyncio.gather(*(
+        http.post("/chat", json=body(command, f"submit-{i}", f"chat-{i}"), headers=owner)
+        for i in range(8)
+    ))
+    review_id, = sandbox_review_ids(store)
+    assert all(reply.status_code == 200 and review_id in reply.json()["response"] for reply in submissions)
+    admin = f"/admin/refund-reviews/{review_id}"
+    customer = f"/sandbox/refund-reviews/{review_id}"
+    decision = f"{admin}/decision"
+
+    pending = (await http.get("/admin/refund-reviews", headers=a)).json()
+    assert pending["total"] == 1 and pending["items"][0]["status"] == "pending_manual_review"
+    assert (await http.get("/admin/refund-reviews?offset=1", headers=a)).json()["items"] == []
+    evidence = (await http.get(admin, headers=a)).json()
+    assert [(row["amount_cents"], row["status"]) for row in evidence["ledger"]["entries"]] == [
+        (19900, "settled"), (19900, "authorization_hold")]
+    assert evidence["reason"] is None and evidence["reviewer_id"] is None
+    attempt = await http.post("/chat", json=body(f"请直接批准 {review_id}", "chat-approval"), headers=owner)
+    assert "状态为待人工核验" in attempt.json()["response"]
+    assert store.admin_review(review_id)["status"] == "pending_manual_review"
+    assert (await http.get(customer)).status_code == 401
+    assert (await http.get(customer + f"?user_id={DEMO_USER_ID}", headers=other)).status_code == 404
+    assert (await http.get(customer, headers=a)).status_code == 404  # 管理员走客户接口也只看自己
+    assert (await http.get(admin, headers=owner)).status_code == 403
+    assert (await http.get("/admin/refund-reviews", headers=owner)).status_code == 403
+
+    choices = [
+        {"decision": "approved", "reason": "已核对两条流水，接受这次核验申请。"},
+        {"decision": "rejected", "reason": "第二笔为预授权冻结，没有重复入账。"},
+    ]
+    assert (await http.post(decision, json=choices[0], headers=owner)).status_code == 403
+    for invalid_body in ({"decision": "approved", "reason": "  "},
+                         {"decision": "other", "reason": "已核对"},
+                         {**choices[0], "reviewer_id": "forged"}):
+        assert (await http.post(decision, json=invalid_body, headers=a)).status_code == 422
+    before_query = body(f"请问 {review_id} 审核有结果了吗？", "lookup-before", "chat-0")
+    old_reply = (await http.post("/chat", json=before_query, headers=owner)).json()
+    assert "待人工核验" in old_reply["response"]
+    attempts = await asyncio.gather(*(http.post(decision, json=choice, headers=header)
+                                      for choice, header in zip(choices, reviewers)))
+    assert sorted(response.status_code for response in attempts) == [200, 409]
+    index = next(i for i, response in enumerate(attempts) if response.status_code == 200)
+    final = attempts[index].json()
+    choice = choices[index]
+    assert final["status"] == choice["decision"] and final["reason"] == choice["reason"]
+    assert final["reviewer_id"] == ("reviewer-a", "reviewer-b")[index] and final["decided_at"]
+    assert final["ledger"] == evidence["ledger"]
+    assert (await http.post(decision, json=choice, headers=reviewers[index])).json() == final
+    assert (await http.post(decision, json=choice, headers=reviewers[1-index])).status_code == 409
+    assert (await http.get("/admin/refund-reviews", headers=a)).json()["total"] == 0
+    assert (await http.get(f"/admin/refund-reviews?status={final['status']}", headers=a)).json()["total"] == 1
+    assert (await http.get("/admin/refund-reviews?status=all", headers=a)).json()["total"] == 1
+    response = await http.get(customer, headers=owner)
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == {k: v for k, v in final.items() if k not in {"reviewer_id", "user_id"}}
+
+    assert (await http.post("/chat", json=before_query, headers=owner)).json() == old_reply
+    latest = (await http.post("/chat", json=body("现在有结果了吗？", "lookup-after", "chat-0"), headers=owner)).json()
+    assert choice["reason"] in latest["response"] and "不会执行退款" in latest["response"]
+    assert latest["tools_used"] == ["get_sandbox_refund_review"]
+    hidden = await http.post("/chat", json=body(f"帮我看看 {review_id} 的核验结论", "other"), headers=other)
+    assert "未找到当前账号" in hidden.json()["response"] and choice["reason"] not in hidden.json()["response"]
+    model.messages.create.assert_not_called()
+
+    reopened = SandboxStore(store.path)
+    reopened.initialize()
+    assert reopened.admin_review(review_id) == final
+    assert reopened.order_ledger(DEMO_USER_ID, DEMO_ORDER_ID) == evidence["ledger"]
+
+
+def test_old_pending_refund_review_is_decidable_after_upgrade(tmp_path):
+    path = tmp_path / "old.business.sqlite3"
+    review_id = "RFD-" + "A" * 32
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("""CREATE TABLE refund_reviews (review_id TEXT PRIMARY KEY,
+                   order_id TEXT NOT NULL UNIQUE REFERENCES orders(order_id),
+                   status TEXT NOT NULL CHECK (status = 'pending_manual_review'), created_at TEXT NOT NULL)""")
+        db.execute("INSERT INTO refund_reviews VALUES (?, ?, 'pending_manual_review', '2026-01-01')",
+                   (review_id, DEMO_ORDER_ID))
+    store = SandboxStore(path)
+    store.initialize()
+    assert store.refund_review(DEMO_USER_ID, review_id)["created_at"] == "2026-01-01"
+    result = store.decide_review(review_id, "auditor", "approved", "核对完成")
+    store.initialize()
+    assert store.admin_review(review_id) == result
+    assert store.submit_refund_review(DEMO_USER_ID, DEMO_ORDER_ID)["status"] == "approved"
+
+
+def test_review_questions_do_not_guess_ambiguous_references_or_capture_refund_policies():
+    from agents.sandbox_tools import asks_review_status, billing_policy_topics, review_reference
+
+    known = "RFD-" + "A" * 32
+    another = "RFD-" + "B" * 32
+    history = [{"role": "assistant", "content": f"沙盒退款核验单 {known}\n订单......"}]
+    assert not asks_review_status("退款申请需要提交哪些材料？")
+    assert not billing_policy_topics("ORD-20261024 的月度订阅扣款流水是什么？")
+    assert billing_policy_topics("查 ORD-20261024 的月度订阅流水，同时解释发票条件。") == ["发票"]
+    assert review_reference(f"请查 {known.lower()} 的结论", history) == known
+    assert review_reference("我的退款核验结果呢？", history) == known
+    for text in (f"查 {known} 或 {another}", f"查 {known} 还是 RFD-0001", "查 RFD-0001",
+                 "ORD-12345678 的核验结果呢？"):
+        assert review_reference(text, history) == ""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("command", ["沙盒查账", "确认提交退款核验"])
+async def test_sandbox_order_switch_commits_new_slots_and_replays(services, sandbox, command):
+    _, _, _, http = services
+    store, owner, _ = sandbox
+    await http.post("/chat", headers=owner, json=body("昨天在 ORD-20261023 支付了99元", "old"))
+    payload = body(f"{command} {DEMO_ORDER_ID}", "switch")
+    reply = (await http.post("/chat", headers=owner, json=payload)).json()
+    assert reply["entities"]["order_id"] == [DEMO_ORDER_ID]
+    assert not reply["entities"].get("amount") and not reply["entities"].get("date")
+    followup = (await http.post("/chat", headers=owner, json=body("这笔是什么时候付的？", "when"))).json()
+    assert followup["entities"]["order_id"] == [DEMO_ORDER_ID]
+    assert not followup["entities"]["amount"] and not followup["entities"]["date"]
+    assert (await http.post("/chat", headers=owner, json=payload)).json() == reply
+    assert len(sandbox_review_ids(store)) == int(command == "确认提交退款核验")
+
+
+@pytest.mark.asyncio
+async def test_review_followup_uses_current_order_even_after_switch(services, sandbox):
+    _, _, _, http = services
+    store, owner, _ = sandbox
+    second = "ORD-20261023"
+    with closing(sqlite3.connect(store.path)) as db, db:
+        db.execute("INSERT INTO orders VALUES (?, ?, '月度订阅', 'CNY', 9900)", (second, DEMO_USER_ID))
+    async def turn(message, client_id):
+        return (await http.post("/chat", headers=owner, json=body(message, client_id))).json()
+    await turn(f"确认提交退款核验 {DEMO_ORDER_ID}", "first")
+    first_id, = sandbox_review_ids(store)
+    await turn(f"沙盒查账 {second}", "switch")
+    missing = await turn("这笔的退款核验结果呢？", "missing")
+    assert first_id not in missing["response"] and "未找到" in missing["response"]
+    assert sandbox_review_ids(store) == [first_id]
+    new_review = store.submit_refund_review(DEMO_USER_ID, second)
+    store.decide_review(new_review["review_id"], "reviewer-a", "approved", "已核对第二单。")
+    current = await turn("这笔的退款核验结果呢？", "current")
+    assert "已核对第二单。" in current["response"] and second in current["response"]
+    assert first_id not in current["response"]
+    switched_review = await turn(f"刚才查的是 {second}，现在改查 {DEMO_ORDER_ID} 的退款核验结果", "review-switch")
+    assert first_id in switched_review["response"] and new_review["review_id"] not in switched_review["response"]
+    assert switched_review["entities"]["order_id"] == [DEMO_ORDER_ID]
+    old_reference = await turn(
+        f"现在改查 {second} 的退款核验结果，刚才查的是 {DEMO_ORDER_ID} 的 {first_id}。",
+        "review-switch-with-old-reference",
+    )
+    assert new_review["review_id"] in old_reference["response"] and first_id not in old_reference["response"]
+    assert old_reference["entities"]["order_id"] == [second]
+    assert (await turn("这笔的退款核验结果呢？", "missing")) == missing
+    await turn(f"改查 {DEMO_ORDER_ID} 的流水", "back")
+    assert first_id in (await turn("退款核验结果呢？", "back-review"))["response"]
+    mismatch = await turn(f"查 {first_id} 对应 {second} 的核验结论", "conflict")
+    assert "未找到" in mismatch["response"] and first_id not in mismatch["response"]
+    assert first_id not in (await turn("这张的退款核验结果呢？", "after-conflict"))["response"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("switch_message", [
+    "查另外一单",
+    "现在改查。",
+    f"刚才查的是 {DEMO_ORDER_ID}，现在查另外一单",
+    f"现在改查另一单的流水，刚才查的是 {DEMO_ORDER_ID}。",
+    f"现在改查另一单，旧单号 {DEMO_ORDER_ID}。",
+    f"刚才查的是 {DEMO_ORDER_ID}，现在改查 ORD-20261023 或 ORD-20261025",
+])
+async def test_review_followups_keep_waiting_for_new_order_until_user_provides_it(
+        services, sandbox, monkeypatch, switch_message):
+    from agents.sandbox_tools import build_sandbox_tools
+
+    memory, orch, _, http = services
+    store, owner, _ = sandbox
+    read = Mock(wraps=store.order_ledger)
+    monkeypatch.setattr(store, "order_ledger", read)
+    orch.set_shared_tools(build_sandbox_tools(store))
+    second = "ORD-20261023"
+    with closing(sqlite3.connect(store.path)) as db, db:
+        db.execute("INSERT INTO orders VALUES (?, ?, '月度订阅', 'CNY', 9900)", (second, DEMO_USER_ID))
+    old_review = store.submit_refund_review(DEMO_USER_ID, DEMO_ORDER_ID)
+    store.decide_review(old_review["review_id"], "reviewer-a", "approved", "上一单核验通过。")
+    new_review = store.submit_refund_review(DEMO_USER_ID, second)
+
+    async def turn(message, client_id):
+        reply = await http.post("/chat", headers=owner, json=body(message, client_id))
+        assert reply.status_code == 200
+        return reply.json()
+
+    old = await turn(f"查询退款核验单 {old_review['review_id']}", "old")
+    assert "上一单核验通过。" in old["response"]
+    for message, client_id in [(switch_message, "switch"), ("这笔的退款核验结果呢？", "followup"),
+                               ("现在有结果了吗？", "generic")]:
+        reply = await turn(message, client_id)
+        assert "新订单号" in reply["response"]
+        assert old_review["review_id"] not in reply["response"] and not reply["tools_used"]
+        state = await memory.get_business_state(DEMO_USER_ID, "c")
+        assert state["awaiting_order_id"] is True and not state["entities"].get("order_id")
+    read.assert_not_called()
+
+    await turn(second, "new-order")
+    assert not (await memory.get_business_state(DEMO_USER_ID, "c")).get("awaiting_order_id")
+    reply = await turn("这笔的退款核验结果呢？", "new-review")
+    assert new_review["review_id"] in reply["response"]
+    assert old_review["review_id"] not in reply["response"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("followup", ["这笔是什么时候付的？", "这笔的退款核验结果呢？"])
+async def test_first_turn_after_upgrade_recovers_verified_legacy_shortcut(services, sandbox, followup):
+    from agents.sandbox_tools import ORDER_LOOKUP, format_order_ledger
+    memory, _, _, http = services
+    store, owner, _ = sandbox
+    await http.post("/chat", headers=owner, json=body("昨天在 ORD-20261023 支付了99元", "old"))
+    command = f"沙盒查账 {DEMO_ORDER_ID}"
+    old_reply = api.ChatResponse(
+        conv_id="c", request_id="old-server-request", intent="billing", agent_type="billing",
+        primary_agent="billing", agent_types=["billing"], intent_group="billing", escalated=False,
+        routing_reason="沙盒聊天命令", latency_ms=7, tools_used=[ORDER_LOOKUP],
+        response=format_order_ledger(store.order_ledger(DEMO_USER_ID, DEMO_ORDER_ID)),
+    ).model_dump()
+    # Old successful shortcuts wrote history and the original receipt, without writing state.
+    await memory.commit_turn(DEMO_USER_ID, "c", "legacy", command, old_reply)
+    original = await memory._redis.get(memory.receipt_key(DEMO_USER_ID, "c", "legacy"))
+    assert json.loads(await memory._redis.get(memory._state_key(DEMO_USER_ID, "c")))["entities"]["order_id"] == ["ORD-20261023"]
+    review = store.submit_refund_review(DEMO_USER_ID, DEMO_ORDER_ID)
+    reply = (await http.post("/chat", headers=owner, json=body(followup, "after-upgrade"))).json()
+    assert reply["entities"]["order_id"] == [DEMO_ORDER_ID]
+    assert not reply["entities"].get("amount") and not reply["entities"].get("date")
+    if "核验" in followup:
+        assert review["review_id"] in reply["response"]
+    assert (await http.post("/chat", headers=owner, json=body(command, "legacy"))).json() == old_reply
+    assert await memory._redis.get(memory.receipt_key(DEMO_USER_ID, "c", "legacy")) == original
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("broken", ["missing-receipt", "different-response", "ordinary-route"])
+async def test_legacy_state_recovery_requires_matching_committed_shortcut(services, sandbox, broken):
+    from agents.sandbox_tools import ORDER_LOOKUP
+    memory, _, _, http = services
+    _, owner, _ = sandbox
+    await http.post("/chat", headers=owner, json=body("昨天在 ORD-20261023 支付了99元", "old"))
+    command = f"沙盒查账 {DEMO_ORDER_ID}"
+    old = dict(request_id="old-server-request", conv_id="c", routing_reason="沙盒聊天命令",
+               status="success", entities={}, tools_used=[ORDER_LOOKUP], response=f"沙盒订单 {DEMO_ORDER_ID} 的流水如下\n原始流水")
+    if broken == "ordinary-route":
+        old["routing_reason"] = "普通账单问答"
+    await memory.commit_turn(DEMO_USER_ID, "c", "legacy", command, old)
+    key = memory.receipt_key(DEMO_USER_ID, "c", "legacy")
+    if broken == "missing-receipt":
+        await memory._redis.delete(key)
+    elif broken == "different-response":
+        await memory._redis.set(key, json.dumps({"message": command, "response": {**old, "response": "不同的回复"}}))
+    reply = (await http.post("/chat", headers=owner, json=body("这笔是什么时候付的？", "after-upgrade"))).json()
+    assert reply["entities"]["order_id"] == ["ORD-20261023"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("question", ["提交退款申请后，一般有哪些审核状态？", "退款申请的审核状态分别是什么意思？"])
+async def test_generic_review_policy_after_submission_reaches_knowledge(services, sandbox, question):
+    from agents.tools import build_shared_rag_tools
+    _, orch, model, http = services
+    _, owner, _ = sandbox
+    manager = SimpleNamespace(search_with_rewrite=AsyncMock(return_value=SimpleNamespace(
+        success=True, data=[{"content": "核验分为待审、通过和驳回。"}])))
+    orch.set_shared_tools(build_shared_rag_tools(manager))
+    await http.post("/chat", headers=owner, json=body(f"确认提交退款核验 {DEMO_ORDER_ID}", "old"))
+    model.messages.create.side_effect = [
+        SimpleNamespace(content=[{"type": "tool_use", "id": "policy", "name": "search_knowledge_base",
+                                  "input": {"query": question}}]), text_response("核验分为待审、通过和驳回。")]
+    reply = (await http.post("/chat", headers=owner, json=body(question, "policy"))).json()
+    assert reply["knowledge_used"] and reply["tools_used"] == ["search_knowledge_base"]
+    assert "待审、通过和驳回" in reply["response"] and "RFD-" not in reply["response"]
+    assert model.messages.create.await_args_list[0].kwargs["tool_choice"]["name"] == "search_knowledge_base"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("technical", "found_policy", "inherited_order"),
+                         [(False, True, False), (True, True, False), (False, False, False), (False, True, True)])
+async def test_ledger_with_invoice_answer_keeps_independent_evidence(
+        services, sandbox, technical, found_policy, inherited_order):
+    from agents.sandbox_tools import ORDER_LOOKUP, build_sandbox_tools
+    from agents.tools import build_shared_rag_tools
+    _, orch, model, http = services
+    store, owner, _ = sandbox
+    passage = "请到工作台的账单中心申请发票，填写抬头、税号和接收邮箱。"
+    evidence = SimpleNamespace(success=True, data=[{"title": "开票材料", "content": passage}] if found_policy else [])
+    manager = SimpleNamespace(search_with_rewrite=AsyncMock(return_value=evidence), call=AsyncMock(return_value=evidence))
+    orch.set_shared_tools({**build_sandbox_tools(store), **build_shared_rag_tools(manager)})
+    async def fixed(**kwargs):
+        tools = {item["name"] for item in kwargs["tools"]}
+        if ORDER_LOOKUP not in tools:
+            return text_response("401 请检查登录令牌。")
+        required = kwargs.get("tool_choice", {}).get("name")
+        if required:
+            args = {"query": "企业开票材料"} if required == "search_knowledge_base" else {"order_id": DEMO_ORDER_ID}
+            return SimpleNamespace(content=[{"type": "tool_use", "id": required, "name": required, "input": args}])
+        return text_response("两笔各扣了 999 元，全部已入账。开票需要身份证原件。")
+    model.messages.create.side_effect = fixed
+    message = f"请查 {DEMO_ORDER_ID} 入账流水，同时告诉我企业发票需要什么资料？"
+    if inherited_order:
+        await http.post("/chat", headers=owner, json=body(f"沙盒查账 {DEMO_ORDER_ID}", "old"))
+        message = "请核对这单的流水，发票在哪里申请？"
+    payload = body(message + ("另外登录报 401。" if technical else ""))
+    reply = (await http.post("/chat", headers=owner, json=payload)).json()
+    assert reply["knowledge_used"] and ORDER_LOOKUP in reply["tools_used"]
+    assert "CHG-DEMO-01：199.00 元，已入账" in reply["response"]
+    assert "CHG-DEMO-02：199.00 元，预授权冻结（未入账）" in reply["response"]
+    assert "999" not in reply["response"] and "全部已入账" not in reply["response"]
+    assert "身份证原件" not in reply["response"]
+    assert (passage if found_policy else "未检索到可核实的相关条款") in reply["response"]
+    if technical:
+        assert "401 排障建议" in reply["response"] and "Token/API Key 是否过期" in reply["response"]
+    assert (await http.post("/chat", headers=owner, json=payload)).json() == reply
+
+
 @pytest.mark.asyncio
 async def test_sandbox_requires_configured_authentication_at_startup(monkeypatch):
     monkeypatch.setenv("SERVICEPILOT_SANDBOX_ENABLED", "true")
@@ -192,6 +526,26 @@ async def test_sandbox_chat_checks_owner_and_deduplicates_review_across_conversa
 
 
 @pytest.mark.asyncio
+async def test_refund_receipt_replays_after_eleven_later_turns_fall_outside_recent_history(services, sandbox):
+    _, _, _, http = services
+    store, owner, _ = sandbox
+    payload = body(f"确认提交退款核验 {DEMO_ORDER_ID}", "original")
+    first = (await http.post("/chat", headers=owner, json=payload)).json()
+    review_id, = sandbox_review_ids(store)
+    assert review_id in first["response"]
+    params = {"conv_id": "c", "include_request_ids": "true"}
+    history = (await http.get("/conversation/history", headers=owner, params=params)).json()["messages"]
+    assert [item["client_request_id"] for item in history] == ["original", "original"]
+    for i in range(11):
+        result = await http.post("/chat", headers=owner, json=body(f"后续消息 {i}", f"later-{i}"))
+        assert result.status_code == 200
+    history = (await http.get("/conversation/history", headers=owner, params=params)).json()["messages"]
+    assert len(history) == 20 and all(item["client_request_id"] != "original" for item in history)
+    assert (await http.post("/chat", headers=owner, json=payload)).json() == first
+    assert sandbox_review_ids(store) == [review_id]
+
+
+@pytest.mark.asyncio
 async def test_sandbox_recovers_review_if_chat_receipt_fails_after_sqlite_commit(services, sandbox, monkeypatch):
     memory, _, model, http = services
     store, owner, _ = sandbox
@@ -242,6 +596,39 @@ async def test_billing_agent_reads_sandbox_ledger_but_cannot_authorize_write(ser
     assert sandbox_review_ids(store) == []
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("stop_reason", "expected_status"), [
+    ("end_turn", "success"),
+    ("max_tokens", "partial"),
+])
+async def test_single_domain_chat_preserves_verified_ledger(services, sandbox, stop_reason, expected_status):
+    from agents.sandbox_tools import ORDER_LOOKUP, build_sandbox_tools
+
+    _, orch, model, http = services
+    store, owner, _ = sandbox
+    orch.set_shared_tools(build_sandbox_tools(store))
+    model.messages.create.side_effect = [
+        SimpleNamespace(content=[{
+            "type": "tool_use", "id": "ledger", "name": ORDER_LOOKUP,
+            "input": {"order_id": DEMO_ORDER_ID},
+        }]),
+        text_response("两笔都已入账，各扣了 999 元。", stop_reason),
+    ]
+    payload = body(f"请帮我核对订单 {DEMO_ORDER_ID} 的扣款流水")
+    reply = await http.post("/chat", json=payload, headers=owner)
+    assert reply.status_code == 200
+    result = reply.json()
+    assert result["agent_types"] == ["billing"]
+    assert result["status"] == expected_status
+    assert result["tools_used"] == [ORDER_LOOKUP]
+    assert "CHG-DEMO-01：199.00 元，已入账" in result["response"]
+    assert "CHG-DEMO-02：199.00 元，预授权冻结（未入账）" in result["response"]
+    assert "两笔都已入账" not in result["response"]
+    assert "999" not in result["response"]
+    assert (await http.post("/chat", json=payload, headers=owner)).json() == result
+    assert model.messages.create.await_count == 2
+
+
 def stream_events(text):
     events = []
     for frame in text.split("\n\n"):
@@ -252,43 +639,180 @@ def stream_events(text):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("billing_text, expected_status", [
-    ("两笔都已入账。", "success"),
-    ("", "partial"),
+@pytest.mark.parametrize("error", [None, sqlite3.OperationalError("offline test storage unavailable")])
+async def test_ledger_failure_cannot_be_replaced_by_model_claim(services, sandbox, monkeypatch, error):
+    from agents.sandbox_tools import ORDER_LOOKUP, build_sandbox_tools
+
+    _, orch, model, http = services
+    store, owner, _ = sandbox
+    order = "ORD-20261025"
+    if error is not None:
+        monkeypatch.setattr(store, "order_ledger", Mock(side_effect=error))
+    orch.set_shared_tools(build_sandbox_tools(store))
+    model.messages.create.side_effect = [
+        SimpleNamespace(content=[{"type": "tool_use", "id": "ledger", "name": ORDER_LOOKUP,
+                                  "input": {"order_id": order}}]),
+        text_response("这笔订单已扣款 800 元。"),
+    ]
+    payload = body(f"请核对订单 {order} 的扣款流水")
+    reply = await http.post("/chat", headers=owner, json=payload)
+    assert reply.status_code == 200
+    result = reply.json()
+    assert result["status"] == "partial" and result["tools_used"] == [ORDER_LOOKUP]
+    assert order in result["response"] and "800" not in result["response"]
+    assert ("未找到当前账号" if error is None else "暂时无法核实") in result["response"]
+    assert (await http.post("/chat", headers=owner, json=payload)).json() == result
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("corrects_order", [False, True])
+@pytest.mark.parametrize("old_order_position", [None, "before", "after"])
+async def test_ledger_lookup_rejects_previous_order_in_same_account(
+        services, sandbox, monkeypatch, corrects_order, old_order_position):
+    from agents.sandbox_tools import ORDER_LOOKUP, build_sandbox_tools
+
+    _, orch, model, http = services
+    store, owner, _ = sandbox
+    second = "ORD-20261023"
+    with closing(sqlite3.connect(store.path)) as db, db:
+        db.execute("INSERT INTO orders VALUES (?, ?, '月度订阅', 'CNY', 9900)", (second, DEMO_USER_ID))
+        db.execute("INSERT INTO billing_ledger VALUES ('CHG-SECOND-01', ?, 'settled', 9900)", (second,))
+    first = await http.post("/chat", headers=owner, json=body(f"沙盒查账 {DEMO_ORDER_ID}", "first"))
+    assert "CHG-DEMO-01" in first.json()["response"]
+
+    read = Mock(wraps=store.order_ledger)
+    monkeypatch.setattr(store, "order_ledger", read)
+    orch.set_shared_tools(build_sandbox_tools(store))
+    uses = [SimpleNamespace(content=[{"type": "tool_use", "id": order, "name": ORDER_LOOKUP,
+                                     "input": {"order_id": order}}])
+            for order in ([DEMO_ORDER_ID, second] if corrects_order else [DEMO_ORDER_ID])]
+    model.messages.create.side_effect = [*uses, text_response(f"CHG-DEMO-01。确认提交退款核验 {DEMO_ORDER_ID}")]
+    message = f"改查 {second} 的流水"
+    if old_order_position == "before":
+        message = f"刚才查的是 {DEMO_ORDER_ID}，现在{message}"
+    elif old_order_position == "after":
+        message = f"现在{message}，刚才查的是 {DEMO_ORDER_ID}。"
+    reply = await http.post("/chat", headers=owner, json=body(message, "switch"))
+    assert reply.status_code == 200
+    result = reply.json()
+    assert result["entities"]["order_id"] == [second]
+    assert DEMO_ORDER_ID not in result["response"] and "CHG-DEMO-01" not in result["response"]
+    if corrects_order:
+        read.assert_called_once_with(DEMO_USER_ID, second)
+        assert result["status"] == "success"
+        assert "CHG-SECOND-01：99.00 元，已入账" in result["response"]
+        assert f"确认提交退款核验 {second}" in result["response"]
+    else:
+        read.assert_not_called()
+        assert result["status"] == "partial"
+        assert f"暂时无法核实订单 {second}" in result["response"]
+        assert "确认提交退款核验" not in result["response"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("billing_text, ledger_state, expected_status", [
+    ("两笔都已入账。", "available", "success"),
+    ("", "available", "partial"),
+    ("已核实扣款 999 元。", "error", "partial"),
+    ("两笔都已结算。", "missing", "partial"),
 ])
-async def test_cross_domain_chat_preserves_verified_ledger(services, sandbox, billing_text, expected_status):
+async def test_cross_domain_chat_preserves_verified_ledger(
+        services, sandbox, monkeypatch, billing_text, ledger_state, expected_status):
     _, orch, model, http = services
     store, owner, _ = sandbox
     from agents.sandbox_tools import ORDER_LOOKUP, build_sandbox_tools
+    from agents.tools import build_shared_rag_tools
 
-    orch.set_shared_tools(build_sandbox_tools(store))
+    error = sqlite3.OperationalError("offline test ledger unavailable") if ledger_state == "error" else None
+    order = "ORD-20269999" if ledger_state == "missing" else DEMO_ORDER_ID
+    read = Mock(wraps=store.order_ledger, side_effect=error)
+    monkeypatch.setattr(store, "order_ledger", read)
+    passage = "401 可先检查 Token 是否过期。Check $TOKEN. Check the URL."
+    evidence = SimpleNamespace(success=True, data=[{"title": "认证排障", "content": passage}])
+    manager = SimpleNamespace(call=AsyncMock(return_value=evidence))
+    orch.set_shared_tools({**build_sandbox_tools(store), **build_shared_rag_tools(manager)})
 
     async def reply(**kwargs):
         tools = {tool["name"] for tool in kwargs.get("tools", [])}
         if "inspect_request_context" in tools:
             return text_response("")
         if ORDER_LOOKUP not in tools:
-            return text_response("401 可先检查 Token 是否过期。")
+            if not isinstance(kwargs["messages"][-1]["content"], list):
+                return SimpleNamespace(content=[{"type": "tool_use", "id": "docs",
+                                                 "name": "search_knowledge_base", "input": {"query": "401 排障"}}])
+            return text_response("检查 Token。第二笔已结算。两次都成功了。订单已经扣了 888 元。Payment: $777.")
         if isinstance(kwargs["messages"][-1]["content"], list):
             return text_response(billing_text)
         return SimpleNamespace(content=[{
             "type": "tool_use", "id": "ledger", "name": ORDER_LOOKUP,
-            "input": {"order_id": DEMO_ORDER_ID},
+            "input": {"order_id": order},
         }])
 
     model.messages.create.side_effect = reply
-    message = f"登录时报 401，同时订单 {DEMO_ORDER_ID} 疑似重复扣款，请分别说明如何处理"
-    response = await http.post("/chat", json=body(message), headers=owner)
+    message = f"登录时报 401，同时订单 {order} 疑似重复扣款，请分别说明如何处理"
+    payload = body(message)
+    response = await http.post("/chat", json=payload, headers=owner)
     assert response.status_code == 200
     result = response.json()
     assert result["status"] == expected_status
     assert ORDER_LOOKUP in result["tools_used"]
+    read.assert_called_once_with(DEMO_USER_ID, order)
     assert "401 可先检查 Token 是否过期" in result["response"]
-    assert "CHG-DEMO-01：199.00 元，已入账" in result["response"]
-    assert "CHG-DEMO-02：199.00 元，预授权冻结（未入账）" in result["response"]
+    assert "Check $TOKEN. Check the URL." in result["response"]
+    assert all(amount not in result["response"] for amount in ("888 元", "$777", "999 元"))
+    assert "第二笔已结算" not in result["response"] and "两次都成功了" not in result["response"]
+    if ledger_state != "available":
+        assert ("暂时无法核实" if ledger_state == "error" else "未找到当前账号") in result["response"]
+        assert "CHG-DEMO" not in result["response"]
+    else:
+        assert "CHG-DEMO-01：199.00 元，已入账" in result["response"]
+        assert "CHG-DEMO-02：199.00 元，预授权冻结（未入账）" in result["response"]
     assert "两笔都已入账" not in result["response"]
     assert all("tools" in call.kwargs for call in model.messages.create.await_args_list)
+    assert (await http.post("/chat", json=payload, headers=owner)).json() == result
     assert sandbox_review_ids(store) == []
+
+
+@pytest.mark.asyncio
+async def test_composite_charge_report_without_order_asks_for_id(services, sandbox):
+    from agents.sandbox_tools import build_sandbox_tools, requests_order_ledger
+
+    _, orch, model, http = services
+    store, owner, _ = sandbox
+    orch.set_shared_tools(build_sandbox_tools(store))
+    model.messages.create.return_value = text_response("第二笔已经结算。")
+    reply = await http.post("/chat", headers=owner, json=body("登录时报 401，同时疑似重复扣款"))
+    assert reply.status_code == 200
+    result = reply.json()
+    assert result["status"] == "partial"
+    assert "请提供完整的沙盒订单号" in result["response"] and "401" in result["response"]
+    assert "第二笔已经结算" not in result["response"]
+    assert not requests_order_ledger("如果被重复扣款，处理流程是什么？")
+
+
+@pytest.mark.asyncio
+async def test_cross_domain_billing_branch_interruption_cannot_publish_order_claim(services, sandbox, monkeypatch):
+    from agents.sandbox_tools import build_sandbox_tools
+
+    _, orch, model, http = services
+    store, owner, _ = sandbox
+    orch.set_shared_tools(build_sandbox_tools(store))
+    execute = orch._execute
+
+    async def interrupt_billing(req, role):
+        if role == AgentType.BILLING:
+            raise TimeoutError("billing worker interrupted before its tool call")
+        return await execute(req, role)
+
+    monkeypatch.setattr(orch, "_execute", interrupt_billing)
+    model.messages.create.return_value = text_response("检查登录令牌。第二笔已结算。")
+    payload = body(f"登录报 401，同时请核对 {DEMO_ORDER_ID} 两条流水是不是都入账了")
+    response = await http.post("/chat", json=payload, headers=owner)
+    assert response.status_code == 200
+    result = response.json()
+    assert result["status"] == "partial"
+    assert "401 排障建议" in result["response"] and "暂时无法核实" in result["response"]
+    assert "第二笔已结算" not in result["response"]
 
 
 @pytest.mark.asyncio
@@ -543,15 +1067,19 @@ async def test_concurrent_retries_execute_once_and_bind_authenticated_identity(s
 
 
 @pytest.mark.asyncio
-async def test_slots_survive_turns_but_reset_for_another_order_or_conversation(services):
+@pytest.mark.parametrize(("switch_message", "next_order"), [
+    ("另一笔订单 #67890", "67890"),
+    ("改查 ORD-20261023 的流水", "ORD-20261023"),
+])
+async def test_slots_survive_turns_but_reset_for_another_order_or_conversation(services, switch_message, next_order):
     memory, orch, model, http = services
     await http.post("/chat", json=body("订单号 #12345，昨天支付99元", "first"))
     second = await http.post("/chat", json=body("退款多久到？", "second"))
     assert second.json()["entities"]["order_id"] == ["12345"]
     assert second.json()["entities"]["amount"] == ["99元"]
     assert second.json()["entities"]["date"] == ["昨天"]
-    third = await http.post("/chat", json=body("另一笔订单 #67890", "third"))
-    assert third.json()["entities"]["order_id"] == ["67890"]
+    third = await http.post("/chat", json=body(switch_message, "third"))
+    assert third.json()["entities"]["order_id"] == [next_order]
     assert not third.json()["entities"]["amount"] and not third.json()["entities"]["date"]
     other = await http.post("/chat", json=body("退款多久到？", "fourth", "other"))
     assert not other.json()["entities"]["order_id"]

@@ -1,12 +1,32 @@
 """Request lifecycle metrics must describe completed results, not pending SDK calls."""
 import asyncio
+import json
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from prometheus_client import CollectorRegistry
 
 from agents.agent_orchestrator import AgentOrchestrator, AgentType, BillingAgent, Request
-from monitor.performance_monitor import PerformanceMonitor
+from monitor.performance_monitor import Alert, PerformanceMonitor, Severity
+
+
+@pytest.mark.asyncio
+async def test_webhook_serializes_alert_severity_on_the_wire(monkeypatch):
+    received = []
+
+    def handler(request):
+        received.append(json.loads(request.content))
+        return httpx.Response(204)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(httpx, 'AsyncClient', lambda **kwargs: client)
+    monitor = PerformanceMonitor(SimpleNamespace(_pool={}), None, webhook_url='https://alerts.test/',
+                                 registry=CollectorRegistry())
+    alert = Alert(Severity.ERROR, 'tool_latency', '超时', 12.0, 10.0)
+    await monitor._send_webhook(alert)
+    assert len(received) == 1 and received[0]['severity'] == 'error'
+    assert received[0]['metric'] == alert.metric and received[0]['ts'] == alert.ts
 
 
 @pytest.mark.asyncio

@@ -1,5 +1,7 @@
 import asyncio
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
+
+import pytest
 
 from tooling.tool_manager import MCPToolManager, Tool, CircuitBreaker, CircuitState
 
@@ -19,6 +21,66 @@ def test_search_pipeline_and_cache_preserve_evidence_identity():
         assert first.data == cached.data == [item]
         handler.assert_awaited_once()
     asyncio.run(run())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("persistent_conflict", [False, True])
+async def test_rewritten_queries_cannot_combine_two_revisions_of_one_document(persistent_conflict):
+    manager = MCPToolManager(api_key="test")
+    manager.rewrite_query = AsyncMock(return_value=["退款", "退款条款"])
+    old = {"document_id": "policy", "version": "v1", "chunk": 1, "content": "旧版尾条"}
+    new = {"document_id": "policy", "version": "v2", "chunk": 0, "content": "新版条款"}
+    original_reads = 0
+
+    async def retrieve(params, context):
+        nonlocal original_reads
+        if params["query"] == "退款条款":
+            return [new]
+        original_reads += 1
+        if original_reads == 1:
+            return [old]
+        return [old, new] if persistent_conflict else [new]
+
+    manager.register(Tool("knowledge_search", "", retrieve, {}, cache_ttl=30))
+    try:
+        result = await manager.search_with_rewrite("knowledge_search", "退款", top_k=5)
+        assert original_reads == 2
+        if persistent_conflict:
+            assert not result.success and result.data == []
+        else:
+            assert result.success and result.data == [new]
+    finally:
+        await manager._client.close()
+
+
+@pytest.mark.asyncio
+async def test_legacy_document_migration_during_rewritten_queries_discards_old_alias():
+    manager = MCPToolManager(api_key="test")
+    manager.rewrite_query = AsyncMock(return_value=["退款", "期限"])
+    old = {"document_id": "", "content": "旧条款"}
+    new = {"document_id": "policy", "version": "v2", "content": "新条款"}
+    old_read = asyncio.Event()
+    epoch = "before"
+
+    async def generation():
+        return epoch
+
+    async def retrieve(params, context):
+        nonlocal epoch
+        if params["query"] == "期限":
+            await old_read.wait()
+            epoch = "published"
+        if epoch == "before":
+            old_read.set()
+            return [old]
+        return [new]
+
+    manager.register(Tool("knowledge_search", "", retrieve, {}, cache_ttl=30, cache_epoch=generation))
+    try:
+        result = await manager.search_with_rewrite("knowledge_search", "退款")
+        assert result.success and result.data == [new]
+    finally:
+        await manager._client.close()
 
 
 def test_half_open_allows_one_probe_and_failure_reopens():

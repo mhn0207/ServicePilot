@@ -1,0 +1,144 @@
+{
+  "raw_sha256": "75ac674156d06f5fa28d4a5b5415e71205e47d2c0a68d982b4a6f5d5e3f8ca4b",
+  "commit": "7dcaab187f753a7e853e712cccd356ef8fa14252",
+  "suite_freeze": "f805a6742e397aeeb745d2c780b157626d0b66aa8eb0a3e29cac00cec3aa3eda",
+  "knowledge_sha256": "7bb055ff5ee03296e9b141a9bf9a71469096f16e2951e42ba9caed12fe44a539",
+  "dataset_sha256": "f2e1847fc6a24b59ed1604f1073ee3bcf458282ebee1f6e7aaf38ad7a4b9909e",
+  "code_sha256": {
+    "knowledge_base.py": "f3da92890cbbb08d5032b14a1c8685fdf0a44d61c5fac164172312db1299c130",
+    "lexical_index.py": "a6362cf42dd239a6017ed4af9727145ab9d65f574f0eeb0bcb6a358d0802be14",
+    "retrieval_ranking.py": "355dc111281f087e1d6094235c1e8b32a5622bd28a4320df8b0b495946a8bb46"
+  },
+  "onnx_sha256": "4f148ba8ae9c2c7fbee4af2b132db8d06c6a6545b47fc83bbb98c3d22b8393e6",
+  "chroma_client_version": "0.5.23",
+  "chroma_server_version": "0.5.23",
+  "python": "3.12.3",
+  "top_k": 3,
+  "rounds": 3,
+  "query_count": 24,
+  "seed": 61125,
+  "scope": "direct KnowledgeBase.search including embedding and Chroma HTTP; no app cache or LLM",
+  "count_scope": "doc_count_async, stable revision from loopback Redis vs. a full Chroma metadata scan; no API gateway",
+  "count_runs": [
+    {
+      "chunks": 1000,
+      "uncached": {
+        "first_ms": 73.645,
+        "p50_ms": 74.03,
+        "p95_ms": 85.079,
+        "samples": 20
+      },
+      "stable_revision": {
+        "first_ms": 73.653,
+        "p50_ms": 1.195,
+        "p95_ms": 1.477,
+        "samples": 20
+      }
+    },
+    {
+      "chunks": 5000,
+      "uncached": {
+        "first_ms": 365.535,
+        "p50_ms": 385.006,
+        "p95_ms": 547.64,
+        "samples": 20
+      },
+      "stable_revision": {
+        "first_ms": 525.264,
+        "p50_ms": 1.809,
+        "p95_ms": 2.047,
+        "samples": 20
+      }
+    }
+  ],
+  "runs": [
+    {
+      "chunks": 1000,
+      "concurrency": 4,
+      "path": "contains_scan",
+      "index_initial_build_ms": null,
+      "summary": {
+        "queries": 72,
+        "publication_check": {
+          "p50_ms": 69.664,
+          "p95_ms": 314.093
+        },
+        "p50_ms": 288.442,
+        "p95_ms": 797.581,
+        "qps": 10.282,
+        "evidence_eligible": 69,
+        "hit_count": 48,
+        "mrr": 0.6956521739130435,
+        "evidence_groups_recalled": 66,
+        "evidence_groups_expected": 114,
+        "macro_evidence_recall": 0.6521739130434783
+      }
+    },
+    {
+      "chunks": 1000,
+      "concurrency": 4,
+      "path": "revision_index",
+      "index_initial_build_ms": 183.502,
+      "summary": {
+        "queries": 72,
+        "publication_check": {
+          "p50_ms": 347.682,
+          "p95_ms": 453.988
+        },
+        "p50_ms": 851.511,
+        "p95_ms": 1054.487,
+        "qps": 4.922,
+        "evidence_eligible": 69,
+        "hit_count": 57,
+        "mrr": 0.6739130434782609,
+        "evidence_groups_recalled": 90,
+        "evidence_groups_expected": 114,
+        "macro_evidence_recall": 0.8043478260869565
+      }
+    },
+    {
+      "chunks": 5000,
+      "concurrency": 4,
+      "path": "contains_scan",
+      "index_initial_build_ms": null,
+      "summary": {
+        "queries": 72,
+        "publication_check": {
+          "p50_ms": 213.453,
+          "p95_ms": 1069.944
+        },
+        "p50_ms": 828.431,
+        "p95_ms": 3018.569,
+        "qps": 3.219,
+        "evidence_eligible": 69,
+        "hit_count": 48,
+        "mrr": 0.6739130434782609,
+        "evidence_groups_recalled": 69,
+        "evidence_groups_expected": 114,
+        "macro_evidence_recall": 0.6739130434782609
+      }
+    },
+    {
+      "chunks": 5000,
+      "concurrency": 4,
+      "path": "revision_index",
+      "index_initial_build_ms": 1218.473,
+      "summary": {
+        "queries": 72,
+        "publication_check": {
+          "p50_ms": 443.093,
+          "p95_ms": 569.094
+        },
+        "p50_ms": 1054.143,
+        "p95_ms": 1308.755,
+        "qps": 3.991,
+        "evidence_eligible": 69,
+        "hit_count": 69,
+        "mrr": 0.8188405797101449,
+        "evidence_groups_recalled": 111,
+        "evidence_groups_expected": 114,
+        "macro_evidence_recall": 0.9782608695652174
+      }
+    }
+  ]
+}

@@ -32,12 +32,16 @@ def main():
         parser.error("只允许检查已有的本地数据库")
     import chromadb
     from tooling.knowledge_base import KnowledgeBase
+    from tooling.knowledge_publications import PublicationJournal
     from scripts.migrate_demo_knowledge import fingerprint
     client = chromadb.PersistentClient(path=str(args.path.resolve()), settings=chromadb.Settings(anonymized_telemetry=False))
     before = {c.name: fingerprint(c) for c in client.list_collections()}
     collection = client.get_collection("knowledge_base")
     kb = KnowledgeBase.__new__(KnowledgeBase)
     kb._collection = collection
+    journal_name = f"{collection.name}_publications"
+    if journal_name in before:
+        kb._journal = PublicationJournal(client.get_collection(journal_name, embedding_function=None))
     rows = []
     for query, expected in CASES:
         vector = collection.query(query_texts=[query], n_results=min(3, collection.count()))

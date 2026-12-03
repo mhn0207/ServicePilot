@@ -28,3 +28,7 @@ def env_bool(name: str, default: bool = False) -> bool:
     if raw is None:
         return default
     return raw.strip().lower() in _TRUTHY
+
+
+def is_production() -> bool:
+    return (env_value("SERVICEPILOT_ENV", "development") or "").strip().lower() == "production"
