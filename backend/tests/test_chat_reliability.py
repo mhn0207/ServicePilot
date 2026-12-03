@@ -8,6 +8,7 @@ import time
 import types
 from collections import deque
 from contextlib import closing
+from dataclasses import replace
 from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -772,6 +773,45 @@ async def test_cross_domain_chat_preserves_verified_ledger(
     assert all("tools" in call.kwargs for call in model.messages.create.await_args_list)
     assert (await http.post("/chat", json=payload, headers=owner)).json() == result
     assert sandbox_review_ids(store) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("technical_request, wants_diagnostics", [
+    ("桥架控制器报错，怎么恢复？", True),
+    ("桥架控制器报错 HTTP 403，不用排查故障。", False),
+    ("", False),
+])
+async def test_general_agent_ledger_preserves_requested_diagnostics(services, sandbox, technical_request, wants_diagnostics):
+    from agents.sandbox_tools import ORDER_LOOKUP, build_sandbox_tools
+    from agents.tools import build_shared_rag_tools
+
+    _, orch, model, http = services
+    store, owner, _ = sandbox
+    orch._pool = {AgentType.GENERAL: orch._pool[AgentType.GENERAL]}
+    passage = "桥架控制器报错时，先保存复位前的通道号。"
+    evidence = SimpleNamespace(success=True, data=[{"title": "桥架操作卡", "content": passage}])
+    manager = SimpleNamespace(search_with_rewrite=AsyncMock(return_value=evidence))
+    ledger_tool = build_sandbox_tools(store)[ORDER_LOOKUP]
+    orch.set_shared_tools({ORDER_LOOKUP: replace(ledger_tool, allowed_agents=("general",)),
+                           **build_shared_rag_tools(manager)})
+    model.messages.create.side_effect = [
+        SimpleNamespace(content=[
+            {"type": "tool_use", "id": "docs", "name": "search_knowledge_base", "input": {"query": "桥架控制器"}},
+            {"type": "tool_use", "id": "ledger", "name": ORDER_LOOKUP, "input": {"order_id": DEMO_ORDER_ID}},
+        ]),
+        text_response("第二笔已经结算。"),
+    ]
+    payload = body(f"{technical_request}请核对订单 {DEMO_ORDER_ID} 的两条流水。")
+    reply = await http.post("/chat", headers=owner, json=payload)
+    assert reply.status_code == 200
+    result = reply.json()
+    assert result["primary_agent"] == "general" and result["status"] == "success"
+    assert set(result["tools_used"]) == {"search_knowledge_base", ORDER_LOOKUP}
+    answer = result["response"]
+    assert "CHG-DEMO-02：199.00 元，预授权冻结（未入账）" in answer and "第二笔已经结算" not in answer
+    assert (passage in answer) == wants_diagnostics
+    if not wants_diagnostics:
+        assert "排障" not in answer and "403" not in answer
 
 
 def test_composite_diagnostics_deduplicate_shared_evidence_and_flag_uncovered_codes(sandbox):

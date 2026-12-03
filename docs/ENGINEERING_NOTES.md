@@ -32,6 +32,8 @@
 
 - **同一工单包含多个错误码与账单请求**。此前技术分支检索到 401 资料后，合并答复会漏掉同一工单里的 403，并返回已完成。现在逐个错误码选择排障资料，共用同一资料时只引用一次；缺少命中时使用本地错误码说明，仍无法识别时请求补充并标记部分完成。账单结论继续来自该订单流水。回归见 `tests/test_chat_reliability.py::test_cross_domain_chat_preserves_verified_ledger`。
 
+- **只启用通用 Agent 时的排障与查账**。通用 Agent 可以同时取到故障操作卡和订单流水。过去合并答复时根据可用的专业 Agent 判断是否引用排障资料，导致用户只看到流水。现在按本轮诉求引用已有技术证据，用户明确拒绝排障时，即使提到 HTTP 错误码，也只返回账单。回归见 `tests/test_chat_reliability.py::test_general_agent_ledger_preserves_requested_diagnostics`。
+
 - **`run_parallel` 共享可变 `Request` 导致并发状态污染**：
   - **坑点**：`Request` dataclass 中的 `tool_attempts: List` 和 `unsafe_tool_calls: set` 是可变引用。若 `run_parallel` 直接将同一个 `req` 传给多个并发协程 `[self._execute(req, at) for at in agent_types]`，各分支会并发读写同一个列表与集合。
   - **当前实现**：每个分支独立记录工具轨迹和账单结果。副作用工具的占用集合在同一轮内共享，在第一次等待前登记，避免两个分支同时执行同一写操作。详见 `tests/test_chat_reliability.py::test_parallel_branches_reserve_same_write_once`。
@@ -60,7 +62,7 @@
   - 列表代码围栏（已修复）：列表标记后同行开启时，旧切块器可能把代码行的 `#` 当成标题。列表缩进续行开启时，退出列表可能隐式关闭围栏，必须让下一节标题重新进入章节扫描。列表外四空格缩进的标记属于缩进代码。回归入口为 `tests/test_knowledge_base.py` 的列表围栏和缩进标记用例。已导入的受影响 Markdown 文档可用同名原文重传，重新生成片段。
   - 列表续行标题（已修复）：列表中缩进两到三格的 ATX 标题曾被当作文档标题，拆开列表并污染后续章节路径。先根据缩进更新列表层级，退出列表后才把标题加入文档级章节路径。回归入口为 `tests/test_knowledge_base.py::test_markdown_list_headings_stay_inside_the_list`。已入库的受影响文件可用同名原文重传。
   - `evaluation/corpora/agent.suite.v1.json`、`evaluation/corpora/agent.cases.v1.json` 及 `evaluation/fixtures/` 下的 Agent 固定记录用于 `agent-dev-v1` 离线验收。模拟执行失败和部分覆盖用例用于检验评分分母与失败拦截，按各用例预期判定。
-  - Windows 的 `asyncio` 事件循环内部使用本地 `socketpair`；在离线测试中做网络隔离时，应拦截 `httpx.HTTPTransport` / `AsyncHTTPTransport`，不要在运行 `asyncio` 的进程里一刀切拦截所有底层 `socket.connect`（子进程独立审计除外）。
+  - Windows 上的 `asyncio` 需要通过本地 `socket.socketpair` 唤醒事件循环。CPython 3.12.3 的 Python 实现名为 `socketpair`，3.12.10 的同一入口指向 `_fallback_socketpair`。检索与回答评测的子进程审计曾因匹配旧函数名而误报联网。两项回归现在核对直接调用者是否为标准库入口的代码对象，并只允许其连接回环地址。业务代码发起的连接仍会被拦截。
 - **扩池实验的可比性**：先核对冻结哈希、正例证据组和强负例的产品或套餐适用范围。A/B 在同池、同 split、同预算下配对，跨池结果按各自的配对报告查看。真实 ONNX 和 synthetic 分开记录。扩池实测中 B 在 dev 多找回两题，validation 主指标持平。最终 Top-K 漏证据时，先检查融合前候选的片段 ID，再判断该改召回还是重排。复现入口见 `backend/README.md` 的「本地检索记录」。
 - **词面耗时与候选截断要同时测**：在合成扩池的 HTTP 实测中，词面候选获取成为主要耗时。取消 200 条上限后，原谓词可找回被截断的证据组；同候选按 ID 读取的对照只用于估计候选查找的优化空间。索引接入前需验证固定预算下的召回和增删改后的跨进程一致性。复现入口与原始数据见 `backend/data/eval/lexical-benchmark-20261118/`。
 
