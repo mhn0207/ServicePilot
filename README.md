@@ -1,6 +1,6 @@
 # ServicePilot｜带工具调用与评测的企业客服 Agent
 
-[![CI](https://github.com/mhn0207/ServicePilot/actions/workflows/ci.yml/badge.svg?branch=showcase%2Fservicepilot-internship)](https://github.com/mhn0207/ServicePilot/actions/workflows/ci.yml?query=branch%3Ashowcase%2Fservicepilot-internship)
+[![CI](https://github.com/mhn0207/ServicePilot/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mhn0207/ServicePilot/actions/workflows/ci.yml?query=branch%3Amain)
 
 ServicePilot 用 FastAPI、Vue、Redis 和 ChromaDB 处理企业客服的技术排障与账单核验。技术与账单 Agent 可以并行处理同一条消息，客户可提交核验申请，审核员查看流水后作出决定，客户再查到结论。
 
