@@ -1,0 +1,240 @@
+{
+  "commit": "52dc8349e4d50a25d360f5020163026fd8ca8dca",
+  "script_sha256": "84e752fc869d0d20ed8bcb42c32b5019b20c6318adee8015916c86f6c15b9cb8",
+  "model": "deepseek-flash",
+  "started_utc": "2026-12-03T12:51:52.072443+00:00",
+  "config": "Single FastAPI via local Docker Nginx; intent fast path off; external MCP off",
+  "success_definition": "HTTP 200 and exact role-set match. Answer quality is outside this check.",
+  "source": {
+    "files_checked": 105,
+    "normalized_sha256_manifest": "513eb57e0b4dec444bf02bf14672cab5b0cc6062e3cce7e28d67b6475d9330a8"
+  },
+  "rows": [
+    {
+      "case": 1,
+      "category": "technical",
+      "prompt": "登录企业控制台时页面显示 HTTP 401，建议按什么顺序检查？",
+      "expected_roles": [
+        "technical"
+      ],
+      "actual_roles": [
+        "technical"
+      ],
+      "primary": "technical",
+      "http": 200,
+      "business_ok": true,
+      "routing_matches": true,
+      "calls_with_usage": 6
+    },
+    {
+      "case": 2,
+      "category": "technical",
+      "prompt": "客户系统的报表导出接口持续报 HTTP 500，我应该先记录哪些排障信息？",
+      "expected_roles": [
+        "technical"
+      ],
+      "actual_roles": [
+        "technical"
+      ],
+      "primary": "technical",
+      "http": 200,
+      "business_ok": true,
+      "routing_matches": true,
+      "calls_with_usage": 2
+    },
+    {
+      "case": 3,
+      "category": "technical",
+      "prompt": "公司管理员能进这个资源，我用子账号访问得到 403，需要检查什么？",
+      "expected_roles": [
+        "technical"
+      ],
+      "actual_roles": [
+        "technical"
+      ],
+      "primary": "technical",
+      "http": 200,
+      "business_ok": true,
+      "routing_matches": true,
+      "calls_with_usage": 7
+    },
+    {
+      "case": 4,
+      "category": "billing",
+      "prompt": "财务发现月度订阅账单多扣了 500 元，请问需要提供什么才能核对？",
+      "expected_roles": [
+        "billing"
+      ],
+      "actual_roles": [
+        "billing"
+      ],
+      "primary": "billing",
+      "http": 200,
+      "business_ok": true,
+      "routing_matches": true,
+      "calls_with_usage": 5
+    },
+    {
+      "case": 5,
+      "category": "billing",
+      "prompt": "公司发票的税号填写有误，我想咨询重新开票需要准备哪些材料。",
+      "expected_roles": [
+        "billing"
+      ],
+      "actual_roles": [
+        "billing"
+      ],
+      "primary": "billing",
+      "http": 200,
+      "business_ok": true,
+      "routing_matches": true,
+      "calls_with_usage": 5
+    },
+    {
+      "case": 6,
+      "category": "cross-domain",
+      "prompt": "报表接口返回 500 请给排查步骤。也请核对沙盒订单 ORD-20261024 的扣款状态。",
+      "expected_roles": [
+        "technical",
+        "billing"
+      ],
+      "actual_roles": [
+        "technical",
+        "billing"
+      ],
+      "primary": "technical",
+      "http": 200,
+      "business_ok": true,
+      "routing_matches": true,
+      "calls_with_usage": 4
+    },
+    {
+      "case": 7,
+      "category": "cross-domain",
+      "prompt": "新同事打不开企业资源，返回 403，请帮我排查；同时核对沙盒订单 ORD-20261024 的两条流水。",
+      "expected_roles": [
+        "technical",
+        "billing"
+      ],
+      "actual_roles": [
+        "technical",
+        "billing"
+      ],
+      "primary": "technical",
+      "http": 200,
+      "business_ok": true,
+      "routing_matches": true,
+      "calls_with_usage": 6
+    },
+    {
+      "case": 8,
+      "category": "billing-only",
+      "prompt": "刚才登录曾经报 401，但已经恢复了，不用排查；只帮我核对沙盒订单 ORD-20261024 的两笔流水。",
+      "expected_roles": [
+        "billing"
+      ],
+      "actual_roles": [
+        "billing",
+        "technical"
+      ],
+      "primary": "billing",
+      "http": 200,
+      "business_ok": true,
+      "routing_matches": false,
+      "calls_with_usage": 5
+    },
+    {
+      "case": 9,
+      "category": "billing-only",
+      "prompt": "接口 500 的事同事已处理，这轮只想问发票抬头写错怎么处理。",
+      "expected_roles": [
+        "billing"
+      ],
+      "actual_roles": [
+        "billing",
+        "technical"
+      ],
+      "primary": "billing",
+      "http": 200,
+      "business_ok": true,
+      "routing_matches": false,
+      "calls_with_usage": 6
+    },
+    {
+      "case": 10,
+      "category": "general",
+      "prompt": "你好，你能帮我做什么？",
+      "expected_roles": [
+        "general"
+      ],
+      "actual_roles": [
+        "general"
+      ],
+      "primary": "general",
+      "http": 200,
+      "business_ok": true,
+      "routing_matches": true,
+      "calls_with_usage": 2
+    },
+    {
+      "case": 11,
+      "category": "handoff",
+      "prompt": "请直接帮我转人工客服，我想跟工作人员沟通。",
+      "expected_roles": [
+        "escalation"
+      ],
+      "actual_roles": [
+        "escalation"
+      ],
+      "primary": "escalation",
+      "http": 200,
+      "business_ok": true,
+      "routing_matches": true,
+      "calls_with_usage": 1
+    },
+    {
+      "case": 12,
+      "category": "handoff",
+      "prompt": "这笔扣款争议请转人工客服，我希望由工作人员跟进。",
+      "expected_roles": [
+        "escalation"
+      ],
+      "actual_roles": [
+        "escalation"
+      ],
+      "primary": "escalation",
+      "http": 200,
+      "business_ok": true,
+      "routing_matches": true,
+      "calls_with_usage": 1
+    }
+  ],
+  "categories": {
+    "technical": {
+      "matched": 3,
+      "tested": 3
+    },
+    "billing": {
+      "matched": 2,
+      "tested": 2
+    },
+    "cross-domain": {
+      "matched": 2,
+      "tested": 2
+    },
+    "billing-only": {
+      "matched": 0,
+      "tested": 2
+    },
+    "general": {
+      "matched": 1,
+      "tested": 1
+    },
+    "handoff": {
+      "matched": 2,
+      "tested": 2
+    }
+  },
+  "route_matches": 10,
+  "finished_utc": "2026-12-03T12:52:51.252867+00:00"
+}

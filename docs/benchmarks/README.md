@@ -1,5 +1,34 @@
 # 压测记录与复现
 
+## 实习项目本机复测 · 2026-12-03 · `52dc834`
+
+5,000 片、4 并发时，倒排索引路径的检索 P95 由 **2.451 秒降至 0.958 秒（下降 60.9%）**，前三条结果覆盖的标注证据从 **71.74% 升至 97.83%**，吞吐从 3.828 升至 5.795 次/秒。中位耗时从 683 ms 升至 703 ms，首次构建索引另耗 1.18 秒。120 片和 1,000 片时，索引路径的 P95 较高。两条检索路径各用同一组 24 题预热一次，再计时三轮，三档共完成 432 次计时查询。合成扩池和 23 道有标注的题用于估计证据覆盖。
+
+![即时扫描与倒排索引在三档规模的检索 P95、证据覆盖、中位耗时和吞吐](interview-20261203/retrieval-preview.png)
+
+**真实聊天。** 单个 FastAPI 进程经 Nginx 接入 `deepseek-flash`。1、4、8 并发各请求 24 次，总计 72/72 返回成功，108/108 项工具断言命中。8 并发的 P95 为 4.83 秒，吞吐为每秒 1.875 个成功请求。4 个固定工单的角色集合匹配 72/72。两类复合工单的 36 份答复都带上了未请求的 500 排障建议，规则评分未检查该项。
+
+**路由补测。** 在相同应用源码和模型配置上，先冻结 12 道新题及其预期角色集合，再用独立会话执行。技术 3/3、账单 2/2、复合 2/2、通用 1/1、人工升级 2/2 符合预期。两道只要求处理账单的题提到已解决的 401 或 500，均被额外分配给技术 Agent，该类 0/2。12 次业务响应均成功。这里验证主、辅 Agent 的角色集合，回答质量和样本外表现另行评估。意图识别和编排回归另有 77 项通过。[逐题预期与实际角色](interview-20261203/routing.json)
+
+**重复提交。** 单机两个 API 进程共享 Redis 和 SQLite。64 个请求同时提交同一笔沙盒核验，其中 32 个使用同一会话与请求号，其余 32 个各用独立会话。全部成功，两端核对了 33 个会话，SQLite 最终只有一张核验单。提交成功后停止实例 A，实例 B 对 A 独有的请求返回一致回执，同号换消息返回 HTTP 409。该路径没有发出模型调用。另有 160 项相关回归通过。
+
+[结构化汇总与原始文件校验值](interview-20261203/results.json) · [交互报告 HTML 源文件](interview-20261203/ServicePilot.html)（下载后可离线打开）。
+
+### 复现环境
+
+从仓库根目录运行，使用项目后端虚拟环境、已构建的前端和本地 MiniLM 缓存。原始逐请求数据写入本地忽略目录。真实聊天和独立路由测试会调用 `backend/.env` 配置的模型服务。
+
+```powershell
+$py = ".\backend\.venv\Scripts\python.exe"
+$stamp = Get-Date -Format yyyyMMdd-HHmmss
+$image = "servicepilot-interview:local"
+docker build --target production -t $image backend
+& $py -X utf8 backend/scripts/benchmark_knowledge.py --pools 120 1000 5000 --concurrency 4 --rounds 3 --output "backend/data/eval/retrieval-$stamp.json"
+& $py -X utf8 backend/scripts/benchmark_chat_http.py --image $image --provider-env backend/.env --count 24 --search-seconds 30 --output "backend/data/eval/chat-$stamp.json"
+& $py -X utf8 docs/benchmarks/interview-20261203/run_retry.py --image $image --output "backend/data/eval/dual-retry-$stamp.json"
+& $py -X utf8 docs/benchmarks/interview-20261203/verify_routing.py --image $image --provider-env backend/.env --output "backend/data/eval/routing-$stamp.json"
+```
+
 ## 实习项目本机验收 · 2026-12-03 · `a31b36f`
 
 ### 检索速度和证据覆盖
