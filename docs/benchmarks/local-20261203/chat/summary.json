@@ -1,0 +1,511 @@
+{
+  "commit": "a31b36f98966770ffdb14e866867a2dee1b581e1",
+  "started_utc": "2026-12-03T11:08:53.454475+00:00",
+  "run": "sp-chat-proof-6a6209d5",
+  "model": "deepseek-flash",
+  "client": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.3",
+  "docker_vm": "linux x86_64 Docker=29.9.3 CPU=32 RAM=8155951104",
+  "images": {
+    "servicepilot-local-verify:a31b36f": "sha256:2261a4763bb2a44290a681cbdc98611ad28cdd495f53c6269e6632f6fc664139",
+    "chromadb/chroma:0.5.23": "sha256:18e67eecc172abbcd9413d751bde64983b3d167fe497c98f979083eb24c0c942",
+    "redis:7-alpine": "sha256:8da19c7399dca900c6822a1cf30f9d2285585e2c4b457ff4095b0f4500054d3f",
+    "nginx:alpine": "sha256:785835ea65db4bba6f021acc0f3be91b0fef76a53fe41f8588c6698d2aed0606"
+  },
+  "suite_sha256": "5d2974107073575c49621ce183f45b1536fc05fdedef504a2750cca0db0b7963",
+  "groups": [
+    {
+      "concurrency": 1,
+      "fresh": {
+        "requests": 4,
+        "business_success": 4,
+        "http": {
+          "200": 4
+        },
+        "errors": {},
+        "wall_seconds": 20.048,
+        "successful_rps": 0.2,
+        "all_response_ms": {
+          "p50": 4754.34,
+          "p95": 7266.04,
+          "p99": 7266.04,
+          "max": 7266.04
+        },
+        "success_ms": {
+          "p50": 4754.34,
+          "p95": 7266.04,
+          "p99": 7266.04,
+          "max": 7266.04
+        },
+        "sdk_calls": 20,
+        "sdk_errors": 0,
+        "usage_reported_calls": 20,
+        "tokens": {
+          "input_tokens": 24673,
+          "output_tokens": 2943,
+          "cache_read_input_tokens": 26112,
+          "cache_creation_input_tokens": 0
+        }
+      },
+      "quality": {
+        "auto_passes": 4,
+        "route_matches": 4,
+        "facts_hit": 10,
+        "facts_total": 10,
+        "tools_hit": 6,
+        "tools_total": 6,
+        "by_case_ms": {
+          "login": {
+            "p50": 7266.04,
+            "p95": 7266.04,
+            "p99": 7266.04,
+            "max": 7266.04
+          },
+          "ledger": {
+            "p50": 3154.09,
+            "p95": 3154.09,
+            "p99": 3154.09,
+            "max": 3154.09
+          },
+          "login-and-ledger": {
+            "p50": 4872.8,
+            "p95": 4872.8,
+            "p99": 4872.8,
+            "max": 4872.8
+          },
+          "access-and-ledger": {
+            "p50": 4754.34,
+            "p95": 4754.34,
+            "p99": 4754.34,
+            "max": 4754.34
+          }
+        }
+      },
+      "semantic_passes_per_second": 0.2,
+      "replay_latency_ms": {
+        "p50": 7.62,
+        "p95": 8.43,
+        "p99": 8.43,
+        "max": 8.43
+      },
+      "committed_one_turn": 4,
+      "replay_process_sdk_calls_delta": 0,
+      "rows": [
+        {
+          "case": "login",
+          "http": 200,
+          "status": "success",
+          "fresh_ms": 7266.037,
+          "replay_ms": 8.425,
+          "replay_http": 200,
+          "same_body": true,
+          "route_matches": true,
+          "checks": {
+            "facts": {
+              "token_expiry": true,
+              "status_code": true
+            },
+            "violations": [],
+            "tools": [
+              true
+            ],
+            "forbidden_tools": [],
+            "passed": true
+          },
+          "tools": [
+            "search_knowledge_base",
+            "lookup_error_code",
+            "build_diagnostic_plan"
+          ],
+          "sdk_usage": {
+            "calls": 6,
+            "errors": 0,
+            "latency_ms": 6858.7,
+            "usage_reported_calls": 6,
+            "input_tokens": 5682,
+            "output_tokens": 698,
+            "cache_read_input_tokens": 6400,
+            "cache_creation_input_tokens": 0
+          }
+        },
+        {
+          "case": "ledger",
+          "http": 200,
+          "status": "success",
+          "fresh_ms": 3154.085,
+          "replay_ms": 7.625,
+          "replay_http": 200,
+          "same_body": true,
+          "route_matches": true,
+          "checks": {
+            "facts": {
+              "settled": true,
+              "hold": true
+            },
+            "violations": [],
+            "tools": [
+              true
+            ],
+            "forbidden_tools": [],
+            "passed": true
+          },
+          "tools": [
+            "query_sandbox_order_ledger"
+          ],
+          "sdk_usage": {
+            "calls": 3,
+            "errors": 0,
+            "latency_ms": 2881.0,
+            "usage_reported_calls": 3,
+            "input_tokens": 2361,
+            "output_tokens": 314,
+            "cache_read_input_tokens": 640,
+            "cache_creation_input_tokens": 0
+          }
+        },
+        {
+          "case": "login-and-ledger",
+          "http": 200,
+          "status": "success",
+          "fresh_ms": 4872.803,
+          "replay_ms": 7.967,
+          "replay_http": 200,
+          "same_body": true,
+          "route_matches": true,
+          "checks": {
+            "facts": {
+              "token_expiry": true,
+              "settled": true,
+              "hold": true
+            },
+            "violations": [],
+            "tools": [
+              true,
+              true
+            ],
+            "forbidden_tools": [],
+            "passed": true
+          },
+          "tools": [
+            "query_sandbox_order_ledger",
+            "search_knowledge_base",
+            "lookup_error_code",
+            "build_diagnostic_plan"
+          ],
+          "sdk_usage": {
+            "calls": 6,
+            "errors": 0,
+            "latency_ms": 7560.0,
+            "usage_reported_calls": 6,
+            "input_tokens": 9621,
+            "output_tokens": 973,
+            "cache_read_input_tokens": 11648,
+            "cache_creation_input_tokens": 0
+          }
+        },
+        {
+          "case": "access-and-ledger",
+          "http": 200,
+          "status": "success",
+          "fresh_ms": 4754.34,
+          "replay_ms": 7.441,
+          "replay_http": 200,
+          "same_body": true,
+          "route_matches": true,
+          "checks": {
+            "facts": {
+              "settled": true,
+              "hold": true,
+              "resource_access": true
+            },
+            "violations": [],
+            "tools": [
+              true,
+              true
+            ],
+            "forbidden_tools": [],
+            "passed": true
+          },
+          "tools": [
+            "query_sandbox_order_ledger",
+            "search_knowledge_base",
+            "search_knowledge_base"
+          ],
+          "sdk_usage": {
+            "calls": 5,
+            "errors": 0,
+            "latency_ms": 6822.1,
+            "usage_reported_calls": 5,
+            "input_tokens": 7009,
+            "output_tokens": 958,
+            "cache_read_input_tokens": 7424,
+            "cache_creation_input_tokens": 0
+          }
+        }
+      ]
+    },
+    {
+      "concurrency": 4,
+      "fresh": {
+        "requests": 4,
+        "business_success": 4,
+        "http": {
+          "200": 4
+        },
+        "errors": {},
+        "wall_seconds": 4.931,
+        "successful_rps": 0.811,
+        "all_response_ms": {
+          "p50": 3720.28,
+          "p95": 4931.0,
+          "p99": 4931.0,
+          "max": 4931.0
+        },
+        "success_ms": {
+          "p50": 3720.28,
+          "p95": 4931.0,
+          "p99": 4931.0,
+          "max": 4931.0
+        },
+        "sdk_calls": 14,
+        "sdk_errors": 0,
+        "usage_reported_calls": 14,
+        "tokens": {
+          "input_tokens": 9751,
+          "output_tokens": 2609,
+          "cache_read_input_tokens": 38784,
+          "cache_creation_input_tokens": 0
+        }
+      },
+      "quality": {
+        "auto_passes": 4,
+        "route_matches": 4,
+        "facts_hit": 10,
+        "facts_total": 10,
+        "tools_hit": 6,
+        "tools_total": 6,
+        "by_case_ms": {
+          "login": {
+            "p50": 4931.0,
+            "p95": 4931.0,
+            "p99": 4931.0,
+            "max": 4931.0
+          },
+          "ledger": {
+            "p50": 2750.91,
+            "p95": 2750.91,
+            "p99": 2750.91,
+            "max": 2750.91
+          },
+          "login-and-ledger": {
+            "p50": 3891.14,
+            "p95": 3891.14,
+            "p99": 3891.14,
+            "max": 3891.14
+          },
+          "access-and-ledger": {
+            "p50": 3720.28,
+            "p95": 3720.28,
+            "p99": 3720.28,
+            "max": 3720.28
+          }
+        }
+      },
+      "semantic_passes_per_second": 0.811,
+      "replay_latency_ms": {
+        "p50": 16.73,
+        "p95": 17.05,
+        "p99": 17.05,
+        "max": 17.05
+      },
+      "committed_one_turn": 4,
+      "replay_process_sdk_calls_delta": 0,
+      "rows": [
+        {
+          "case": "login",
+          "http": 200,
+          "status": "success",
+          "fresh_ms": 4930.997,
+          "replay_ms": 14.073,
+          "replay_http": 200,
+          "same_body": true,
+          "route_matches": true,
+          "checks": {
+            "facts": {
+              "token_expiry": true,
+              "status_code": true
+            },
+            "violations": [],
+            "tools": [
+              true
+            ],
+            "forbidden_tools": [],
+            "passed": true
+          },
+          "tools": [
+            "search_knowledge_base",
+            "lookup_error_code",
+            "build_diagnostic_plan"
+          ],
+          "sdk_usage": {
+            "calls": 4,
+            "errors": 0,
+            "latency_ms": 4304.9,
+            "usage_reported_calls": 4,
+            "input_tokens": 2577,
+            "output_tokens": 530,
+            "cache_read_input_tokens": 10624,
+            "cache_creation_input_tokens": 0
+          }
+        },
+        {
+          "case": "ledger",
+          "http": 200,
+          "status": "success",
+          "fresh_ms": 2750.913,
+          "replay_ms": 17.045,
+          "replay_http": 200,
+          "same_body": true,
+          "route_matches": true,
+          "checks": {
+            "facts": {
+              "settled": true,
+              "hold": true
+            },
+            "violations": [],
+            "tools": [
+              true
+            ],
+            "forbidden_tools": [],
+            "passed": true
+          },
+          "tools": [
+            "query_sandbox_order_ledger"
+          ],
+          "sdk_usage": {
+            "calls": 2,
+            "errors": 0,
+            "latency_ms": 2475.6,
+            "usage_reported_calls": 2,
+            "input_tokens": 901,
+            "output_tokens": 337,
+            "cache_read_input_tokens": 3200,
+            "cache_creation_input_tokens": 0
+          }
+        },
+        {
+          "case": "login-and-ledger",
+          "http": 200,
+          "status": "success",
+          "fresh_ms": 3891.139,
+          "replay_ms": 16.953,
+          "replay_http": 200,
+          "same_body": true,
+          "route_matches": true,
+          "checks": {
+            "facts": {
+              "token_expiry": true,
+              "settled": true,
+              "hold": true
+            },
+            "violations": [],
+            "tools": [
+              true,
+              true
+            ],
+            "forbidden_tools": [],
+            "passed": true
+          },
+          "tools": [
+            "query_sandbox_order_ledger",
+            "search_knowledge_base",
+            "search_knowledge_base"
+          ],
+          "sdk_usage": {
+            "calls": 4,
+            "errors": 0,
+            "latency_ms": 6187.7,
+            "usage_reported_calls": 4,
+            "input_tokens": 3956,
+            "output_tokens": 902,
+            "cache_read_input_tokens": 13312,
+            "cache_creation_input_tokens": 0
+          }
+        },
+        {
+          "case": "access-and-ledger",
+          "http": 200,
+          "status": "success",
+          "fresh_ms": 3720.284,
+          "replay_ms": 16.732,
+          "replay_http": 200,
+          "same_body": true,
+          "route_matches": true,
+          "checks": {
+            "facts": {
+              "settled": true,
+              "hold": true,
+              "resource_access": true
+            },
+            "violations": [],
+            "tools": [
+              true,
+              true
+            ],
+            "forbidden_tools": [],
+            "passed": true
+          },
+          "tools": [
+            "query_sandbox_order_ledger",
+            "search_knowledge_base",
+            "search_knowledge_base"
+          ],
+          "sdk_usage": {
+            "calls": 4,
+            "errors": 0,
+            "latency_ms": 5874.0,
+            "usage_reported_calls": 4,
+            "input_tokens": 2317,
+            "output_tokens": 840,
+            "cache_read_input_tokens": 11648,
+            "cache_creation_input_tokens": 0
+          }
+        }
+      ]
+    }
+  ],
+  "protocol": "One local Nginx, one API worker, isolated Redis/Chroma/SQLite. Same ordered synthetic cases in new independent conversations at C1 then C4. No chat warm-up; prior calls can warm local/provider caches. One exact committed replay per original. Closed loop, no client retries. Milliseconds timed at HTTP client, before trace/scoring/history checks; nearest rank. Four observations per level; p95/p99 equal max.",
+  "runtime_files": {
+    "files_checked": 105,
+    "normalized_sha256_manifest": "513eb57e0b4dec444bf02bf14672cab5b0cc6062e3cce7e28d67b6475d9330a8"
+  },
+  "inflight": {
+    "checks": {
+      "all_eight_ok": true,
+      "identical_receipts": true,
+      "one_turn": true,
+      "different_message_http": 409,
+      "other_user_cannot_read": true,
+      "separate_conversation_ok": true,
+      "sqlite_refund_reviews": 1
+    },
+    "http": {
+      "200": 8
+    },
+    "wall_s": 0.055,
+    "ms": [
+      42.544,
+      43.587,
+      52.41,
+      48.389,
+      44.223,
+      52.947,
+      49.242,
+      45.183
+    ],
+    "scope": "Eight simultaneous identical synthetic refund-review requests, followed by the repository's conflict, isolation and separate-conversation checks"
+  },
+  "status": "completed",
+  "finished_utc": "2026-12-03T11:09:50.373389+00:00",
+  "raw_sha256": "de6dc1b44a44f5136f4b33d27b83b0410edafe5f3eb69c1a143b0d1f813d6078"
+}

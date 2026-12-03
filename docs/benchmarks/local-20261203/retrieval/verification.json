@@ -1,0 +1,260 @@
+{
+  "status": "verified",
+  "raw_path": "backend/data/eval/local-20261203-retrieval.json",
+  "raw_sha256": "7cc722f80c75dc364f5a877af5648f0fca6c2377518e6cfba3c1867c3fcf9b09",
+  "environment": {
+    "mode": "Windows Python client / Docker Chroma HTTP / real cached MiniLM ONNX",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.3",
+    "onnxruntime": "1.31.1",
+    "logical_cpus": 32,
+    "chroma_server_image": "sha256:18e67eecc172abbcd9413d751bde64983b3d167fe497c98f979083eb24c0c942",
+    "chroma_server_version": "0.5.23",
+    "chroma_client_version": "0.5.23"
+  },
+  "processor": "AMD Ryzen 9 7945HX, 16 cores / 32 threads",
+  "docker_server_version": "29.9.3",
+  "docker_logical_cpus": 32,
+  "docker_memory_bytes": 8155951104,
+  "from_backend_powershell": ".\\.venv\\Scripts\\python.exe -X utf8 scripts/benchmark_knowledge.py --pools 120 1000 5000 --concurrency 4 --rounds 3 --output data/eval/retrieval-rerun-NEW.json",
+  "protocol": {
+    "unique_queries": 24,
+    "unique_scored_queries": 23,
+    "closed_loop_workers": 4,
+    "timed_passes_per_variant": 3,
+    "untimed_warmup_passes_per_variant": 1,
+    "planned_timed_queries": 432,
+    "completed_timed_queries": 432,
+    "warmup_queries": 144,
+    "round_order": [
+      "scan -> index",
+      "index -> scan",
+      "scan -> index"
+    ],
+    "same_round_query_order_across_paths": true,
+    "comparison": "Two current production paths on each shared stable pool. Cached ONNX embeds queries. Approximate nearest-neighbor index is rebuilt between independent program runs. Cold lexical build is measured separately."
+  },
+  "notes": [
+    "Runs use 84 source documents (120 frozen chunks) and synthetic additions. Each document has one published version; no updates occur during timing.",
+    "Question rows repeat for timing; dev and validation are not independent customer traffic. The case labels await independent human review. Exact IDs and timings remain in the raw file.",
+    "Percentiles use nearest rank from the start of a worker task, so the time waiting for a worker in the benchmark queue is excluded. QPS uses full-batch wall time."
+  ],
+  "comparisons": [
+    {
+      "chunks": 120,
+      "path": "contains_scan",
+      "per_round": [
+        {
+          "round": 1,
+          "samples": 24,
+          "p95_ms": 301.603,
+          "macro_evidence_recall": 0.8695652173913043
+        },
+        {
+          "round": 2,
+          "samples": 24,
+          "p95_ms": 734.057,
+          "macro_evidence_recall": 0.8695652173913043
+        },
+        {
+          "round": 3,
+          "samples": 24,
+          "p95_ms": 487.764,
+          "macro_evidence_recall": 0.8695652173913043
+        }
+      ],
+      "per_split": [
+        {
+          "split": "dev",
+          "unique_scored_questions": 16,
+          "macro_evidence_recall": 0.8125
+        },
+        {
+          "split": "validation",
+          "unique_scored_questions": 7,
+          "macro_evidence_recall": 1.0
+        }
+      ]
+    },
+    {
+      "chunks": 120,
+      "path": "revision_index",
+      "per_round": [
+        {
+          "round": 1,
+          "samples": 24,
+          "p95_ms": 467.284,
+          "macro_evidence_recall": 0.9565217391304348
+        },
+        {
+          "round": 2,
+          "samples": 24,
+          "p95_ms": 573.152,
+          "macro_evidence_recall": 0.9565217391304348
+        },
+        {
+          "round": 3,
+          "samples": 24,
+          "p95_ms": 593.497,
+          "macro_evidence_recall": 0.9565217391304348
+        }
+      ],
+      "per_split": [
+        {
+          "split": "dev",
+          "unique_scored_questions": 16,
+          "macro_evidence_recall": 0.9375
+        },
+        {
+          "split": "validation",
+          "unique_scored_questions": 7,
+          "macro_evidence_recall": 1.0
+        }
+      ]
+    },
+    {
+      "chunks": 1000,
+      "path": "contains_scan",
+      "per_round": [
+        {
+          "round": 1,
+          "samples": 24,
+          "p95_ms": 888.904,
+          "macro_evidence_recall": 0.6521739130434783
+        },
+        {
+          "round": 2,
+          "samples": 24,
+          "p95_ms": 632.747,
+          "macro_evidence_recall": 0.6521739130434783
+        },
+        {
+          "round": 3,
+          "samples": 24,
+          "p95_ms": 1059.188,
+          "macro_evidence_recall": 0.6521739130434783
+        }
+      ],
+      "per_split": [
+        {
+          "split": "dev",
+          "unique_scored_questions": 16,
+          "macro_evidence_recall": 0.53125
+        },
+        {
+          "split": "validation",
+          "unique_scored_questions": 7,
+          "macro_evidence_recall": 0.9285714285714286
+        }
+      ]
+    },
+    {
+      "chunks": 1000,
+      "path": "revision_index",
+      "per_round": [
+        {
+          "round": 1,
+          "samples": 24,
+          "p95_ms": 1207.361,
+          "macro_evidence_recall": 0.8043478260869565
+        },
+        {
+          "round": 2,
+          "samples": 24,
+          "p95_ms": 1098.292,
+          "macro_evidence_recall": 0.8043478260869565
+        },
+        {
+          "round": 3,
+          "samples": 24,
+          "p95_ms": 1194.974,
+          "macro_evidence_recall": 0.8043478260869565
+        }
+      ],
+      "per_split": [
+        {
+          "split": "dev",
+          "unique_scored_questions": 16,
+          "macro_evidence_recall": 0.78125
+        },
+        {
+          "split": "validation",
+          "unique_scored_questions": 7,
+          "macro_evidence_recall": 0.8571428571428571
+        }
+      ]
+    },
+    {
+      "chunks": 5000,
+      "path": "contains_scan",
+      "per_round": [
+        {
+          "round": 1,
+          "samples": 24,
+          "p95_ms": 3582.402,
+          "macro_evidence_recall": 0.717391304347826
+        },
+        {
+          "round": 2,
+          "samples": 24,
+          "p95_ms": 2137.093,
+          "macro_evidence_recall": 0.717391304347826
+        },
+        {
+          "round": 3,
+          "samples": 24,
+          "p95_ms": 1714.901,
+          "macro_evidence_recall": 0.717391304347826
+        }
+      ],
+      "per_split": [
+        {
+          "split": "dev",
+          "unique_scored_questions": 16,
+          "macro_evidence_recall": 0.65625
+        },
+        {
+          "split": "validation",
+          "unique_scored_questions": 7,
+          "macro_evidence_recall": 0.8571428571428571
+        }
+      ]
+    },
+    {
+      "chunks": 5000,
+      "path": "revision_index",
+      "per_round": [
+        {
+          "round": 1,
+          "samples": 24,
+          "p95_ms": 1047.455,
+          "macro_evidence_recall": 0.9347826086956522
+        },
+        {
+          "round": 2,
+          "samples": 24,
+          "p95_ms": 1064.744,
+          "macro_evidence_recall": 0.9347826086956522
+        },
+        {
+          "round": 3,
+          "samples": 24,
+          "p95_ms": 1083.071,
+          "macro_evidence_recall": 0.9347826086956522
+        }
+      ],
+      "per_split": [
+        {
+          "split": "dev",
+          "unique_scored_questions": 16,
+          "macro_evidence_recall": 0.90625
+        },
+        {
+          "split": "validation",
+          "unique_scored_questions": 7,
+          "macro_evidence_recall": 1.0
+        }
+      ]
+    }
+  ]
+}

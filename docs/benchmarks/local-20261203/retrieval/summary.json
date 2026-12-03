@@ -1,0 +1,206 @@
+{
+  "raw_sha256": "7cc722f80c75dc364f5a877af5648f0fca6c2377518e6cfba3c1867c3fcf9b09",
+  "commit": "a31b36f98966770ffdb14e866867a2dee1b581e1",
+  "suite_freeze": "f805a6742e397aeeb745d2c780b157626d0b66aa8eb0a3e29cac00cec3aa3eda",
+  "knowledge_sha256": "7bb055ff5ee03296e9b141a9bf9a71469096f16e2951e42ba9caed12fe44a539",
+  "dataset_sha256": "f2e1847fc6a24b59ed1604f1073ee3bcf458282ebee1f6e7aaf38ad7a4b9909e",
+  "code_sha256": {
+    "knowledge_base.py": "f025ac3116373f93d74da3fd9d77b5a9606b545ae564e771455b1b876a41179c",
+    "knowledge_publications.py": "53974d2616d8fca28c5e8d31324872e085325a1a9f2b974449ab6a672431eded",
+    "knowledge_documents.py": "325bf53291209c67f93983c4a820e9ea1c699c80bff37a8c814a09c6509b7d25",
+    "lexical_index.py": "a6362cf42dd239a6017ed4af9727145ab9d65f574f0eeb0bcb6a358d0802be14",
+    "retrieval_ranking.py": "355dc111281f087e1d6094235c1e8b32a5622bd28a4320df8b0b495946a8bb46",
+    "benchmark_knowledge.py": "9a80bd9915d8a8c3d4197f777294e52e53fed515bf7d00b692b71de4cac08470"
+  },
+  "onnx_sha256": "4f148ba8ae9c2c7fbee4af2b132db8d06c6a6545b47fc83bbb98c3d22b8393e6",
+  "chroma_client_version": "0.5.23",
+  "chroma_server_version": "0.5.23",
+  "python": "3.12.3",
+  "top_k": 3,
+  "rounds": 3,
+  "query_count": 24,
+  "seed": 61125,
+  "scope": "direct KnowledgeBase.search including embedding and Chroma HTTP; no app cache or LLM",
+  "count_scope": "doc_count_async, stable revision from loopback Redis vs. a full Chroma metadata scan; no API gateway",
+  "count_runs": [
+    {
+      "chunks": 120,
+      "uncached": {
+        "first_ms": 30.698,
+        "p50_ms": 25.897,
+        "p95_ms": 28.195,
+        "samples": 20
+      },
+      "stable_revision": {
+        "first_ms": 30.174,
+        "p50_ms": 1.296,
+        "p95_ms": 1.471,
+        "samples": 20
+      }
+    },
+    {
+      "chunks": 1000,
+      "uncached": {
+        "first_ms": 249.665,
+        "p50_ms": 158.124,
+        "p95_ms": 181.736,
+        "samples": 20
+      },
+      "stable_revision": {
+        "first_ms": 149.275,
+        "p50_ms": 1.193,
+        "p95_ms": 2.009,
+        "samples": 20
+      }
+    },
+    {
+      "chunks": 5000,
+      "uncached": {
+        "first_ms": 770.91,
+        "p50_ms": 808.591,
+        "p95_ms": 908.245,
+        "samples": 20
+      },
+      "stable_revision": {
+        "first_ms": 866.885,
+        "p50_ms": 1.237,
+        "p95_ms": 1.724,
+        "samples": 20
+      }
+    }
+  ],
+  "runs": [
+    {
+      "chunks": 120,
+      "concurrency": 4,
+      "path": "contains_scan",
+      "index_initial_build_ms": null,
+      "summary": {
+        "queries": 72,
+        "publication_check": {
+          "p50_ms": 94.695,
+          "p95_ms": 160.401
+        },
+        "p50_ms": 279.859,
+        "p95_ms": 643.518,
+        "qps": 12.21,
+        "evidence_eligible": 69,
+        "hit_count": 63,
+        "mrr": 0.6956521739130435,
+        "evidence_groups_recalled": 93,
+        "evidence_groups_expected": 114,
+        "macro_evidence_recall": 0.8695652173913043
+      }
+    },
+    {
+      "chunks": 120,
+      "concurrency": 4,
+      "path": "revision_index",
+      "index_initial_build_ms": 115.11,
+      "summary": {
+        "queries": 72,
+        "publication_check": {
+          "p50_ms": 133.262,
+          "p95_ms": 238.095
+        },
+        "p50_ms": 446.564,
+        "p95_ms": 573.152,
+        "qps": 9.018,
+        "evidence_eligible": 69,
+        "hit_count": 69,
+        "mrr": 0.7391304347826086,
+        "evidence_groups_recalled": 108,
+        "evidence_groups_expected": 114,
+        "macro_evidence_recall": 0.9565217391304348
+      }
+    },
+    {
+      "chunks": 1000,
+      "concurrency": 4,
+      "path": "contains_scan",
+      "index_initial_build_ms": null,
+      "summary": {
+        "queries": 72,
+        "publication_check": {
+          "p50_ms": 107.62,
+          "p95_ms": 374.32
+        },
+        "p50_ms": 367.301,
+        "p95_ms": 888.904,
+        "qps": 8.097,
+        "evidence_eligible": 69,
+        "hit_count": 48,
+        "mrr": 0.6956521739130435,
+        "evidence_groups_recalled": 69,
+        "evidence_groups_expected": 114,
+        "macro_evidence_recall": 0.6521739130434783
+      }
+    },
+    {
+      "chunks": 1000,
+      "concurrency": 4,
+      "path": "revision_index",
+      "index_initial_build_ms": 301.231,
+      "summary": {
+        "queries": 72,
+        "publication_check": {
+          "p50_ms": 417.325,
+          "p95_ms": 573.538
+        },
+        "p50_ms": 982.408,
+        "p95_ms": 1194.974,
+        "qps": 4.095,
+        "evidence_eligible": 69,
+        "hit_count": 57,
+        "mrr": 0.6739130434782609,
+        "evidence_groups_recalled": 90,
+        "evidence_groups_expected": 114,
+        "macro_evidence_recall": 0.8043478260869565
+      }
+    },
+    {
+      "chunks": 5000,
+      "concurrency": 4,
+      "path": "contains_scan",
+      "index_initial_build_ms": null,
+      "summary": {
+        "queries": 72,
+        "publication_check": {
+          "p50_ms": 200.631,
+          "p95_ms": 1109.924
+        },
+        "p50_ms": 748.805,
+        "p95_ms": 2539.155,
+        "qps": 3.569,
+        "evidence_eligible": 69,
+        "hit_count": 51,
+        "mrr": 0.6884057971014492,
+        "evidence_groups_recalled": 75,
+        "evidence_groups_expected": 114,
+        "macro_evidence_recall": 0.717391304347826
+      }
+    },
+    {
+      "chunks": 5000,
+      "concurrency": 4,
+      "path": "revision_index",
+      "index_initial_build_ms": 1458.237,
+      "summary": {
+        "queries": 72,
+        "publication_check": {
+          "p50_ms": 362.184,
+          "p95_ms": 481.316
+        },
+        "p50_ms": 862.886,
+        "p95_ms": 1083.071,
+        "qps": 4.652,
+        "evidence_eligible": 69,
+        "hit_count": 66,
+        "mrr": 0.8043478260869565,
+        "evidence_groups_recalled": 105,
+        "evidence_groups_expected": 114,
+        "macro_evidence_recall": 0.9347826086956522
+      }
+    }
+  ]
+}

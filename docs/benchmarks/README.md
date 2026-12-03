@@ -1,5 +1,85 @@
 # 压测记录与复现
 
+## 实习项目本机验收 · 2026-12-03 · `a31b36f`
+
+### 检索速度和证据覆盖
+
+在 5,000 个知识片段和 4 并发下，使用倒排索引后，P95 从 2.54 秒降到 1.08 秒（降低 57.3%），吞吐提高 30.3%，前三条结果覆盖的标注证据提高 21.74 个百分点。P95 表示 95% 的计时样本在该时间内完成。这一收益集中在慢查询，典型查询的中位数反而增加了 114 毫秒。
+
+![三档规模的检索尾延迟、中位数、吞吐和证据覆盖率](local-20261203/retrieval.png)
+
+| 片段数 | 中位耗时，扫描 → 索引 | P95，扫描 → 索引 | 每秒查询数，扫描 → 索引 | 前三条证据覆盖率，扫描 → 索引 |
+| ---: | ---: | ---: | ---: | ---: |
+| 120 | 280 → 447 ms | 644 → 573 ms | 12.210 → 9.018 | 86.96% → 95.65% |
+| 1,000 | 367 → 982 ms | 889 → 1,195 ms | 8.097 → 4.095 | 65.22% → 80.43% |
+| 5,000 | 749 → 863 ms | 2,539 → 1,083 ms | 3.569 → 4.652 | 71.74% → 93.48% |
+
+同一数据池、同一组问题、同一个本地 MiniLM 向量模型和 ChromaDB，交替测两条现有检索路径。即时扫描按正文中的词项找候选，倒排索引同时考虑标题和正文，预选最多 200 个词面候选，再与向量结果融合。测量覆盖查询向量计算、Chroma HTTP 和发布状态核验。索引初次构建另计，5,000 片耗时 1.46 秒。这是两种候选策略的对照，端到端聊天有独立的测量。[检索实现](../../backend/tooling/knowledge_base.py#L388) · [原始汇总与计数缓存对照](local-20261203/retrieval/summary.json)
+
+每组 24 题先预热一轮，再计时三轮，6 组共完成 432/432 次正式查询。每轮有 23 题带证据标注，覆盖率按每题前三条结果找回的证据组比例取平均。三个 5,000 片计时轮次中，索引的 P95 均较低。1,000 片虽然整体覆盖率上升，单看验证集 7 道有标注的问题，覆盖率从 92.86% 降到 85.71%。题集使用合成干扰材料，证据标签尚待独立人工复核。测试机为 Windows 11、Ryzen 9 7945HX、Python 3.12.3，Docker 可用 32 个逻辑核和约 7.6 GiB 内存，ChromaDB 0.5.23。完整计时在本轮真实聊天结束后进行。[逐轮和分组核验](local-20261203/retrieval/verification.json) · [题集范围](../../backend/evaluation/corpora/public_zh_expanded.v1/suite.json)
+
+### 更新频繁的知识文档
+
+正常检索会查候选文档最近发布的版本。当前实现从 Chroma 拉取这些文档的全部发布记录，在应用中挑最新的一条。为验证这个开销，在同一集合里构造三批各 32 篇文档，分别给每篇保留 1、10、50 个版本。三批交错计时，均预热 1 次、测 30 次，每次都核对最新版本。计时只包含 `PublicationJournal.heads` 读取和挑选版本的过程。[实现](../../backend/tooling/knowledge_publications.py#L75) · [独立基准脚本](../../backend/scripts/benchmark_publication_history.py)
+
+| 每篇发布次数 | 数据库匹配行数 | 应用返回的最新记录 | P50 | P95 |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 32 | 32 | 9.52 ms | 12.80 ms |
+| 10 | 320 | 32 | 23.77 ms | 32.46 ms |
+| 50 | 1,600 | 32 | 89.96 ms | 117.94 ms |
+
+三档都正确取回最新版本，但高更新组为同样 32 条结果多读了 1,568 行。如果项目后续支持频繁修改知识，优先验证能否直接查当前发布版本，同时保留发布失败、删除和并发写入的正确性。[实验摘要](local-20261203/publication-history.json)
+
+### 真实聊天与重复请求
+
+在单个 API 进程前使用 Nginx，连接独立的 Redis、ChromaDB、SQLite 沙盒和真实的 `deepseek-flash`。登录排障、账单核对、登录加账单、权限加账单这四种合成工单分别以串行和四并发各跑一遍。每个新请求都使用独立会话，收到答复后，用相同会话、消息和请求编号再发一遍。计时从 HTTP 客户端发出请求开始，到收到完整回执为止。
+
+| 请求条件 | 新请求耗时范围 | 已完成请求重发耗时范围 | 自动答题检查 | 预期工具命中 |
+| --- | ---: | ---: | ---: | ---: |
+| 串行，4 题 | 3.15–7.27 秒 | 7.44–8.43 毫秒 | 4/4 | 6/6 |
+| 四并发，4 题 | 2.75–4.93 秒 | 14.07–17.05 毫秒 | 4/4 | 6/6 |
+
+![四种客服问题的首次答复与同号重发耗时](local-20261203/chat/replay.png)
+
+8 份重发回执与原件完全一致，每个会话只提交一问一答。8 个新请求合计 34 次模型调用收到供应商用量，重发期间服务进程新增模型调用为 0。另将同一沙盒核验请求同时发出 8 次，所有返回一致，最终会话只提交一轮、SQLite 只有 1 张核验单。同编号更换消息返回 HTTP 409。串行先跑，四并发后跑，每档只有 4 个样本，期间同机也在运行离线回归。这个实验验证回执取回与重复写入保护，持续吞吐上限仍需长时间定速测试。[逐题耗时与断言](local-20261203/chat/summary.json) · [真实调用与重放脚本](local-20261203/chat/run.py)
+
+**答复质量有一个自动检查漏掉的问题。** 8 轮共有 20 项预设事实、12 项工具断言，全部命中。但 4 份复合答复都把 401、403、500 的整段排障材料贴给了用户，每次问题只问其中一个状态码。格式器会把整个命中片段作为排障依据交付。另用固定候选验证了设备码 `BK-71` 的情况：将快递签收规则排在校准卡前，格式器输出“快递由前台签收”并判定排障完整，调换顺序才输出正确的校准操作。前者来自真实 HTTP 样本，后者验证了给定排序下的代码行为。优先补“引用哪条操作、无关内容是否混入、没有合适材料时是否说明缺证据”的断言。[排障答复选择](../../backend/agents/sandbox_tools.py#L79)
+
+**回归与模型质量。** Windows 原生 Python 3.12.3 全量后端 768 项通过，1 项因缺少创建符号链接权限跳过。前端 Node 24.14.0 的 78 项测试通过，生产构建成功，仓库 CI 配置使用 Node 22。本轮还离线复算了仓库冻结的 22 个留出场景，每种架构 24 轮。单 Agent 自动通过 16 轮，路由方案通过 9 轮，中位耗时分别为 4.01 秒和 3.28 秒。路由方案在这组题上回复更快，也漏掉了更多预期工具调用。[历史模型对照与原文](../evaluation/README.md)
+
+### 浏览器提交核验后断线，再刷新
+
+在真实 Chrome 工作台以普通客户身份提交 `确认提交退款核验 ORD-20261024`。测试代理转发进度，在后端已写入核验单、已生成最终答复但尚未将它送给浏览器时，重置这条连接。Chrome 报 `net::ERR_CONNECTION_RESET`，工作台显示「重试此请求」。同一标签页刷新后，历史接口先返回 401。填回原 ServicePilot 访问令牌，工作台就自动恢复了原答复，期间额外提交聊天请求 0 次。[断线页面](local-20261203/browser-recovery/01-disconnected.png) · [刷新并恢复身份后的页面](local-20261203/browser-recovery/02-restored.png)
+
+随后输入原文，点击「恢复上次请求」。服务端报告 `replayed`，原请求编号和完整回执均一致，页面仍只有一问一答。本轮使用独立的 Nginx、FastAPI、Redis 和 SQLite 沙盒。数据库在提交前、已提交但回执未送达、刷新恢复后、显式取回后分别有 **0、1、1、1** 张核验单。只读复查了原单号、订单归属、待人工核验状态、Redis 中的一份回执及两条消息。[工作台取回原回执](local-20261203/browser-recovery/03-original-receipt.png) · [逐项证据](local-20261203/browser-recovery/evidence.json)
+
+复跑时从仓库根目录执行。先按项目说明构建前端，准备好本机 Chrome 和可由 Node 加载的 Playwright（例如把已安装它的 `node_modules` 目录设为 `NODE_PATH`）。启动器复用本机后端的模型配置，每次新建空库和临时客户身份，退出时移除测试容器。输出目录需使用新名称。
+
+```powershell
+$stamp = Get-Date -Format yyyyMMdd-HHmmss
+docker build --target production -t servicepilot-browser-check:local backend
+backend/.venv/Scripts/python.exe -X utf8 docs/benchmarks/local-20261203/browser-recovery/reproduce.py --image servicepilot-browser-check:local --output "backend/data/eval/browser-recovery-$stamp"
+```
+
+### 复跑本轮实验
+
+在仓库根目录打开 PowerShell，使用已准备好的后端虚拟环境、Docker 镜像和本机 MiniLM 缓存。原始输出写入忽略跟踪的 `backend/data/eval/`。下文用时间戳保护以前的测量记录。
+
+```powershell
+$runStamp = Get-Date -Format yyyyMMdd-HHmmss
+$py = ".\backend\.venv\Scripts\python.exe"
+& $py -X utf8 backend/scripts/benchmark_knowledge.py --pools 120 1000 5000 --concurrency 4 --rounds 3 --output "backend/data/eval/retrieval-$runStamp.json"
+& $py -X utf8 backend/scripts/export_benchmark_summary.py "backend/data/eval/retrieval-$runStamp.json" "backend/data/eval/retrieval-summary-$runStamp.json"
+& $py -X utf8 backend/scripts/benchmark_publication_history.py --output "backend/data/eval/history-$runStamp.json"
+```
+
+复跑真实聊天使用 `backend/.env` 配置的模型服务，会产生模型调用费用。先按项目说明生成前端 `dist/`，再使用与当前检出一致的镜像。此脚本会校验容器里的应用源码。
+
+```powershell
+docker build --target production -t servicepilot-local-verify:rerun backend
+& $py -X utf8 docs/benchmarks/local-20261203/chat/run.py --image servicepilot-local-verify:rerun --provider-env backend/.env --raw "backend/data/eval/chat-$runStamp.json" --summary "backend/data/eval/chat-summary-$runStamp.json"
+```
+
 ## 当前发布记录下的读取开销 · 2026-12-03
 
 Windows 客户端连接本机独立的 Redis 7 和 ChromaDB 0.5.23，使用本地 MiniLM。合成池中每份文档都有独立的发布记录，片段按版本存放，读取时调用应用的发布可见性检查。一次性批量装载用于准备数据，计时从搜索入口开始。底稿基于 `6fc0364` 加工作区改动，摘要中保留测量脚本及检索实现的 SHA-256。[聚合结果](knowledge-publication-20261203.json) · [构造数据和测量的脚本](../../backend/scripts/benchmark_knowledge.py)

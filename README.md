@@ -11,6 +11,7 @@ ServicePilot 用 FastAPI、Vue、Redis 和 ChromaDB 处理企业客服的技术�
 | 一条 401 和疑似重复扣款请求怎样分流，断流后怎样找回原答复 | [约 38 秒工作台录屏](docs/demo/servicepilot.webm) · [无模型 Key 的本地演示](docs/demo/README.md) |
 | 单 Agent 和路由方案各在哪些问题上出错？关键词答对后，还有哪些业务断言缺依据？ | [22 例留出对照、5 例新题的全部匿名复核与离线复算](docs/evaluation/README.md) |
 | 订单核验怎样避免重复写入，知识库增长怎样影响耗时 | [人工核验操作步骤](backend/README.md#账单沙盒演示) · [压测摘要与复跑命令](docs/benchmarks/README.md) |
+| 核验单提交后断线，刷新会发生什么？ | [Chrome 断线与恢复验收](docs/benchmarks/README.md#浏览器提交核验后断线再刷新) |
 
 点工作台的「支付争议」会带上演示订单号 `ORD-20261024`。可以跟随请求编号查看分流、查证、重试和人工决定。省略订单号时，客户会收到补充单号的提示。演示使用固定模型响应和合成订单，真实模型对新问题的表现见中文评测。[项目来源](#演进说明-project-evolution)
 
