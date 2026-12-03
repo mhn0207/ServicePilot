@@ -41,6 +41,8 @@
 
 涉及目录或文件 `backend/tooling/` & `backend/evaluation/`。
 
+- **删除最后一篇文档后的空搜索**。两个 API 进程共用 Redis 和 Chroma 时，发布、更新、删除均已生效，工作台却把最后一次搜索显示为「检索失败」。所有子查询正常返回空列表时，现在显示「暂未找到相关知识」。若没有任何命中且有子查询执行失败，返回失败，避免将存储故障缓存为空结果。回归见 `tests/test_knowledge_publications.py::test_deleting_last_document_returns_successful_empty_search` 和 `tests/test_tool_manager.py::test_failed_recall_cannot_certify_an_empty_result`。
+
 - **同内容重建与详情读取（已修复）**：删除确认绑定独立发布批次，证据继续按内容摘要引用。详情在读片段期间遇到同一文档发布变化时重读。回归见 `tests/test_knowledge_documents.py` 和 `tests/test_knowledge_publications.py`。
 - **四维评测登记和执行权回包丢失（已修复）**。Redis 先登记摘要，进程实际运行前竞争一次性执行权。首次 POST 回包丢失可用原操作编号补接。执行权回包和后续读取都失联时，任务留在原进程队列重试确认。查询明确提示尚未开始时，工作台再次运行会用原操作编号提交。回归见 `tests/test_eval_jobs.py` 和 `frontend/tests/pythonApi.test.js`。
 - **四维评测换进程查询（已修复）**。此前执行权在 Redis、报告在执行进程内存，重启就查不到已完成的报告。现在取得执行权和登记运行状态在 Redis 中原子完成。每 10 秒上报进度，终态报告与执行权登记一起保留至到期。若 Redis 短暂断开，原进程只补写报告。心跳超过 30 秒且缺少终态时，查询返回任务编号和「结果未知」，再次提交原编号不会重复执行；开始新任务前需核对可能已经产生的费用。回归见 `tests/test_eval_jobs.py` 的跨进程读取、终态写入丢包用例和 `frontend/tests/pythonApi.test.js` 的失联提醒用例。

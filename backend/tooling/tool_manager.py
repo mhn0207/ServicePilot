@@ -486,9 +486,13 @@ class MCPToolManager:
         results = await asyncio.gather(*tasks, return_exceptions=True)
 
         candidates = []
+        recall_errors = []
         for result in results:
             if isinstance(result, ToolResult) and result.success and isinstance(result.data, list):
                 candidates.extend(result.data)
+            else:
+                error = result.error if isinstance(result, ToolResult) else None
+                recall_errors.append(error or "子查询未返回有效结果")
         # Parallel reads may straddle publication. Retry a single read without the
         # per-query cache, before deduplication can hide conflicting versions.
         changed = (len(sub_queries) > 1 and tool.cache_epoch is not None and await tool.cache_epoch() != epoch)
@@ -499,6 +503,12 @@ class MCPToolManager:
             if not isinstance(fresh.data, list) or _has_conflicting_versions(fresh.data):
                 return ToolResult(False, [], tool_name, error="知识文档版本冲突，请稍后重试")
             candidates = fresh.data
+            recall_errors.clear()
+
+        if not candidates:
+            if recall_errors:
+                return ToolResult(False, [], tool_name, error="检索失败：" + "; ".join(dict.fromkeys(recall_errors)))
+            return ToolResult(True, [], tool_name)
 
         # 3. 合并去重（按内容哈希去重）
         seen, merged = set(), []
@@ -509,9 +519,6 @@ class MCPToolManager:
             if key not in seen:
                 seen.add(key)
                 merged.append(item)
-
-        if not merged:
-            return ToolResult(success=False, data=[], tool_name=tool_name, error="检索无可用结果：" + "; ".join(dict.fromkeys(r.error for r in results if isinstance(r, ToolResult) and r.error)))
 
         # 4. 重排：用 LLM 对合并结果按相关性打分，取 Top-K
         data, reranked = await self._rerank_with_status(query, merged, top_k)

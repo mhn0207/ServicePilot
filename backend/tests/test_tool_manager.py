@@ -24,6 +24,27 @@ def test_search_pipeline_and_cache_preserve_evidence_identity():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("failed_queries", [{"退款条款"}, {"退款", "退款条款"}])
+async def test_failed_recall_cannot_certify_an_empty_result(failed_queries):
+    manager = MCPToolManager(api_key="test")
+    manager.rewrite_query = AsyncMock(return_value=["退款", "退款条款"])
+
+    async def retrieve(params, context):
+        if params["query"] in failed_queries:
+            raise RuntimeError("knowledge store unavailable")
+        return []
+
+    manager.register(Tool("knowledge_search", "", retrieve, {}, cache_ttl=30))
+    try:
+        for _ in range(2):
+            result = await manager.search_with_rewrite("knowledge_search", "退款")
+            assert not result.success and not result.cached and result.data == []
+            assert "knowledge store unavailable" in result.error
+    finally:
+        await manager._client.close()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("persistent_conflict", [False, True])
 async def test_rewritten_queries_cannot_combine_two_revisions_of_one_document(persistent_conflict):
     manager = MCPToolManager(api_key="test")

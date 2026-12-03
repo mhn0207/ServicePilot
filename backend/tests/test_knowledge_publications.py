@@ -75,6 +75,31 @@ def test_document_details_retry_when_chunks_and_publication_reads_straddle_an_up
 
 
 @pytest.mark.asyncio
+async def test_deleting_last_document_returns_successful_empty_search(workers, monkeypatch):
+    writer, reader = workers(), workers()
+    manager = MCPToolManager("test")
+    manager.rewrite_query = AsyncMock(return_value=["policy", "terms"])
+    monkeypatch.setattr(api, "_tool_manager", manager)
+    try:
+        async with fakeredis.aioredis.FakeRedis(decode_responses=True) as redis:
+            revision = knowledge_revision.KnowledgeRevision(redis)
+            manager.register(Tool("knowledge_search", "", reader.search_handler, {},
+                                  cache_ttl=30, cache_epoch=revision.current))
+            async with revision.mutation():
+                writer.add_documents([{"title": "policy", "content": "current terms"}])
+            hit, = (await api.search("policy", 5))["results"]
+            assert (await api.search("policy", 5))["cached"]
+            preview = writer.get_document(hit["document_id"])
+            async with revision.mutation():
+                writer.delete_document(preview["document_id"], preview["version"])
+            empty = await api.search("policy", 5)
+            assert empty["success"] and empty["results"] == [] and not empty["cached"]
+            assert (await api.search("policy", 5))["cached"]
+    finally:
+        await manager._client.close()
+
+
+@pytest.mark.asyncio
 async def test_conflicting_storage_claim_keeps_reads_uncached_until_next_commit():
     async with fakeredis.aioredis.FakeRedis(decode_responses=True) as redis:
         revision = knowledge_revision.KnowledgeRevision(redis)
