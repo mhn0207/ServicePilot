@@ -1,11 +1,13 @@
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
+import json
 import threading
 from unittest.mock import AsyncMock
 
 import chromadb
 import fakeredis.aioredis
+import httpx
 from fastapi import HTTPException
 import pytest
 
@@ -72,6 +74,34 @@ def test_document_details_retry_when_chunks_and_publication_reads_straddle_an_up
     during = reader.get_document(document_id)
     assert during["deletable"] and during["chunks"][0]["content"] == "policy after update"
     assert during == reader.get_document(document_id)
+
+
+@pytest.mark.asyncio
+async def test_enterprise_customers_search_published_knowledge_but_cannot_manage_it(workers, monkeypatch):
+    users = {name * 24: {"user_id": name, "role": role}
+             for name, role in (("a", "admin"), ("b", "user"), ("c", "user"))}
+    monkeypatch.setenv("SERVICEPILOT_API_TOKENS", json.dumps(users))
+    kb = workers()
+    manager = MCPToolManager("test")
+    manager.rewrite_query = AsyncMock(return_value=["returns"])
+    manager.register(Tool("knowledge_search", "", kb.search_handler, {}, cache_ttl=30))
+    monkeypatch.setattr(api, "_tool_manager", manager)
+    admin, first, second = [{"Authorization": "Bearer " + token} for token in users]
+    payload = {"documents": [{"title": "returns", "content": "Returns are accepted within ten days."}]}
+    search_params = {"query": "returns", "top_k": 1}
+    try:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=api.app), base_url="http://test") as http:
+            assert (await http.post("/search", params=search_params)).status_code == 401
+            assert (await http.post("/knowledge/add", headers=first, json=payload)).status_code == 403
+            assert (await http.post("/knowledge/add", headers=admin, json=payload)).status_code == 200
+            for customer in (first, second):
+                response = await http.post("/search", headers=customer, params=search_params)
+                assert response.status_code == 200 and response.json()["success"]
+                hit, = response.json()["results"]
+                assert hit["content"] == payload["documents"][0]["content"]
+                assert (await http.get("/knowledge/documents", headers=customer)).status_code == 403
+    finally:
+        await manager._client.close()
 
 
 @pytest.mark.asyncio

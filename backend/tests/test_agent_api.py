@@ -5,6 +5,39 @@ import sys
 from types import SimpleNamespace
 from api import main
 from evaluation.jobs import EvaluationJobs
+from core.skill_loader import SkillManager
+
+
+def test_skill_catalog_keeps_loader_diagnostics_for_admins(monkeypatch, tmp_path):
+    accounts = {'a' * 24: {'user_id': 'reviewer', 'role': 'admin'},
+                'u' * 24: {'user_id': 'customer', 'role': 'user'}}
+    monkeypatch.setenv('SERVICEPILOT_API_TOKENS', json.dumps(accounts))
+    (tmp_path / 'policy.md').write_text('# Returns\nCustomer service steps.', encoding='utf-8')
+    (tmp_path / 'broken.json').write_text('{', encoding='utf-8')
+    manager = SkillManager(str(tmp_path))
+    manager.load()
+    monkeypatch.setattr(main, '_skill_manager', manager)
+
+    async def check():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=main.app), base_url='http://test') as client:
+            admin = {'Authorization': 'Bearer ' + 'a' * 24}
+            user = {'Authorization': 'Bearer ' + 'u' * 24}
+            detailed = await client.get('/skills', headers=admin)
+            assert detailed.status_code == 200
+            assert detailed.json()['root_dir'] == str(tmp_path.resolve())
+            assert detailed.json()['skills'][0]['path'].endswith('policy.md')
+            assert 'broken.json' in detailed.json()['errors'][0]
+            catalog = await client.get('/skills', headers=user)
+            assert catalog.status_code == 200 and catalog.json()['count'] == 1
+            listed, = catalog.json()['skills']
+            assert listed['name'] == detailed.json()['skills'][0]['name']
+            assert 'path' not in listed and 'root_dir' not in catalog.json()
+            assert not catalog.json().get('errors')
+            assert catalog.headers['cache-control'] == detailed.headers['cache-control'] == 'no-store'
+            assert (await client.post('/skills/reload', headers=user)).status_code == 403
+            assert (await client.get('/skills')).status_code == 401
+
+    asyncio.run(check())
 
 
 def test_rag_api_fixed_inputs_admin_and_jobs(monkeypatch):

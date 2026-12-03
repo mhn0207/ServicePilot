@@ -44,7 +44,7 @@ docker compose -p servicepilot-local -f docker-compose.yml -f docker-compose.web
 | `POST /eval/rag/run`、`GET /eval/rag/runs` | 固定 Agent 离线 suite 及历史报告 |
 | `/mcp/` | 标准 MCP 知识 Tools / Resources |
 
-启用鉴权后，聊天用户身份由 Token 映射决定，覆盖请求正文中的 `user_id`；管理、轨迹及评测接口需要管理员权限。知识库在当前应用范围内共享，不是独立租户知识库。
+每个 ServicePilot 实例服务一家企业。该企业内的客户可以搜索共同发布的知识、查看能力目录，只能读取本人会话、订单和核验单。启用鉴权后，Token 决定客户身份，聊天请求中的 `user_id` 无法切换账户。管理员可管理知识、处理核验、查看轨迹和评测；只有管理员能从能力目录读取文件路径和加载错误。无鉴权的本地开发模式保留完整诊断视图。
 
 向 `POST /eval/run` 提交四维评测时，用本次操作的 UUID 设置 `Idempotency-Key`。首次响应丢失后，使用同一账号、编号和请求体重发即可取回任务。同一编号改换内容返回 409。省略请求头会创建新任务。登记有效期为 24 小时，成功取得执行权时重新开始计时。取得执行权的进程才会调用模型。
 
@@ -134,10 +134,26 @@ SQLite 文件位于 `backend/data/sandbox/business.sqlite3`，Compose 使用 `sa
 
 ## 离线测试
 
-完整测试使用 Python 3.12 虚拟环境。Chroma 依赖 `chroma-hnswlib==0.7.6`，该版本在 PyPI 上没有 Windows CPython 3.12 的预编译包。Windows 原生安装时需先通过 Visual Studio Installer 安装「使用 C++ 的桌面开发」（含 MSVC 和 Windows SDK），再重新打开终端。体验工作台可使用单独的演示依赖。[发行文件](https://pypi.org/project/chroma-hnswlib/0.7.6/#files) · [无模型 Key 的本地演示](../docs/demo/README.md)
+完整测试使用 64 位 Python 3.12。Chroma 依赖 `chroma-hnswlib==0.7.6`，该版本在 PyPI 上没有 Windows CPython 3.12 的预编译包。Windows 原生安装时先通过 Visual Studio Installer 安装「使用 C++ 的桌面开发」，确保包含 MSVC x64/x86 构建工具和 Windows SDK。只体验工作台也可以使用演示专用依赖。[发行文件](https://pypi.org/project/chroma-hnswlib/0.7.6/#files) · [无模型 Key 的本地演示](../docs/demo/README.md)
+
+在干净检出的 `backend/` 目录打开 PowerShell。以下命令创建项目虚拟环境，并明确使用它的解释器，适用于本机默认 `python` 指向其他版本的情况。
 
 ```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -X utf8 -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m pip check
+.\.venv\Scripts\python.exe -X utf8 -m pytest tests -q
+```
+
+Windows 复验使用 Python 3.12.3、MSVC 14.43 和 Windows SDK 10.0.22621。在干净检出和空虚拟环境里从源码构建了 `chroma-hnswlib==0.7.6`，安装完整开发依赖后通过 `pip check`，并用本地 Chroma 对一条向量完成写入和查询。依赖清单首行声明 UTF-8，中文 Windows 上默认使用 CP936 的 pip 也能读取其中的注释。
+
+macOS/Linux 在同一目录使用对应平台的 Python 3.12 虚拟环境。
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
 python -X utf8 -m pip install -r requirements-dev.txt
+python -m pip check
 python -X utf8 -m pytest tests -q
 ```
 

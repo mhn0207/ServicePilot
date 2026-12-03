@@ -72,7 +72,7 @@ docker compose -p servicepilot-local -f docker-compose.yml -f docker-compose.web
 
 ## 本地开发与自动化测试
 
-Windows 原生安装完整后端时，Python 3.12 需要用 C++ 编译器构建 Chroma 的依赖。可预先安装 Visual Studio Build Tools 的「使用 C++ 的桌面开发」工作负载。只想体验工作台可直接使用仅需预编译包的[离线演示](docs/demo/README.md)，完整服务也可按上面的 Docker 步骤启动。
+Windows 原生安装完整后端时，Python 3.12 需要用 C++ 编译器构建 Chroma 的依赖。先安装 Visual Studio Build Tools 的「使用 C++ 的桌面开发」工作负载，再按后端说明创建独立环境并运行全量测试。只想体验工作台可以使用仅需预编译包的离线演示。[Windows 安装与全量测试](backend/README.md#离线测试) · [离线演示](docs/demo/README.md)
 
 ```bash
 # 1. 后端测试（在 backend/ 目录下使用 Python 3.12 虚拟环境）
@@ -113,12 +113,16 @@ frontend/
 
 ## 演进说明 (Project Evolution)
 
-项目早期参考 [EchoMind](https://github.com/Biscuit-AI531/EchoMind)。仓库中可核对的早期整理提交为 [3151150](https://github.com/mhn0207/ServicePilot/commit/3151150)，其中已经包含多角色编排、意图识别、记忆和工具管理。旧整理记录里的 `b1adff4` 无法在本仓库解析，上游代码的逐文件来源与授权尚待确认。[许可证变更记录](https://github.com/mhn0207/ServicePilot/commit/dd89e96)
+**起点。** ServicePilot 的应用基线 `3151150` 由两个已有工作区整理而来。基线已含多角色编排、意图识别、工具管理、会话锁和重复请求回执。整理者记录的后端来源是 `Biscuit-AI531/EchoMind`，当时还有未提交改动。2026-12-03 匿名访问该后端仓库返回 404，本仓库也无法解析记录中的旧提交 `b1adff4`。后端逐文件归属仍需原仓库历史佐证。[基线已有能力](https://github.com/mhn0207/ServicePilot/blob/31511506bfe1d3714807c569bcd2fec140d9ce0a/README.md#L7-L15) · [整理时的来源记录](https://github.com/mhn0207/ServicePilot/blob/31511506bfe1d3714807c569bcd2fec140d9ce0a/README.md#L129-L133)
+
+**工作台来源。** 公开的 EchoMindFrontend 快照与 ServicePilot 基线有六个同路径文件的 Git 内容对象编号完全一致，包含请求详情组件、图标组件和评测轮询模块。例如 `RequestInspector.vue` 两边的内容编号均为 `0ce70937fcf081f3d28a0b1c7f3fff4bdc758625`。下表列出基线之后可按提交核对的改造。[EchoMindFrontend 原文件](https://github.com/Biscuit-AI531/EchoMindFrontend/blob/2ec9d14ed094203d455ceae311ebb5fc52911674/src/components/RequestInspector.vue) · [ServicePilot 基线文件](https://github.com/mhn0207/ServicePilot/blob/31511506bfe1d3714807c569bcd2fec140d9ce0a/frontend/src/components/RequestInspector.vue)
 
 | 可追踪的改造 | 提交依据 |
 | --- | --- |
-| mhn 维护的会话流式进度、请求回执与 SQLite 核验去重 | [聊天重试](https://github.com/mhn0207/ServicePilot/commit/a880a23) · [账单沙盒](https://github.com/mhn0207/ServicePilot/commit/eb5c271) |
+| mhn 在已有回执上接入流式进度和工作台断流重试，并在 SQLite 中按订单去重核验申请 | [流式入口与重试](https://github.com/mhn0207/ServicePilot/commit/a880a23) · [账单沙盒](https://github.com/mhn0207/ServicePilot/commit/eb5c271) |
 | mhn 维护的知识版本缓存、词面倒排索引和分层评测 | [共享缓存](https://github.com/mhn0207/ServicePilot/commit/6af0c4a) · [检索索引](https://github.com/mhn0207/ServicePilot/commit/0551342) · [离线编排评测](https://github.com/mhn0207/ServicePilot/commit/98dd132) |
 | 以 Lsy04-c 署名提交的协作改动 | [中文业务语料](https://github.com/mhn0207/ServicePilot/commit/8c1ce42) · [执行预算与提示词缓存](https://github.com/mhn0207/ServicePilot/commit/abc6152) · [持续集成与哈希校验](https://github.com/mhn0207/ServicePilot/commit/89ca1e8) |
 
-展示分支进一步整合了人工复核、按发布记录读取知识、中文成对评测和故障恢复。这一轮修复、回归与演示整理使用了 Codex 辅助。核验单记录审核决定，示例订单与流水均为合成数据。
+展示分支进一步整合了人工复核、按发布记录读取知识、中文成对评测和故障恢复。这一轮修复、回归与演示整理使用了 Codex 辅助。核验单记录审核决定，示例订单与流水均为合成数据。[展示分支集成提交](https://github.com/mhn0207/ServicePilot/commit/a556007)
+
+**许可证来源。** 另一条仓库历史的初始化提交 `071f789` 只添加了一份 MIT 文件。两条历史合并后，维护者因上游授权未经确认，在 `dd89e96` 撤下了该文件。上游代码的许可范围仍需权利人的许可文本或授权记录确认。[初始文件](https://github.com/mhn0207/ServicePilot/commit/071f789) · [合并记录](https://github.com/mhn0207/ServicePilot/commit/3fa89cc) · [撤下说明](https://github.com/mhn0207/ServicePilot/commit/dd89e96)

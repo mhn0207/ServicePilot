@@ -401,11 +401,13 @@ async def health():
 
 
 @app.get("/skills", tags=["Skills"])
-async def skills_summary():
+async def skills_summary(request: HTTPRequest, response: Response):
     """查看当前已加载的 Skills，便于确认热加载结果和排查解析错误。"""
     if _skill_manager is None:
         raise HTTPException(503, "Skills 未初始化")
-    return _skill_manager.summary()
+    account = request.state.account
+    response.headers["Cache-Control"] = "no-store"
+    return _skill_manager.summary(diagnostics=account is None or account["role"] == "admin")
 
 
 @app.post("/skills/reload", tags=["Skills"])

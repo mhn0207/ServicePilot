@@ -51,17 +51,19 @@ class Skill:
         description = f"\n说明: {self.description}" if self.description else ""
         return f"### {self.name}{description}\n{body}"
 
-    def to_summary(self) -> Dict[str, Any]:
+    def to_summary(self, *, diagnostics: bool = True) -> Dict[str, Any]:
         """返回 API 可序列化摘要，避免把完整长文本默认暴露给健康检查。"""
-        return {
+        result = {
             "name": self.name,
             "description": self.description,
-            "path": self.path,
             "keywords": self.keywords,
             "agents": self.agents,
             "enabled": self.enabled,
             "content_chars": len(self.content),
         }
+        if diagnostics:
+            result["path"] = self.path
+        return result
 
 
 class SkillManager:
@@ -171,14 +173,15 @@ class SkillManager:
             + "\n\n".join(blocks)
         )
 
-    def summary(self) -> Dict[str, Any]:
+    def summary(self, *, diagnostics: bool = True) -> Dict[str, Any]:
         """返回 Skill 管理器状态，用于 /skills 接口和排障。"""
-        return {
-            "root_dir": str(self.root_dir),
+        catalog = {
             "count": len(self._skills),
-            "skills": [skill.to_summary() for skill in self._skills],
-            "errors": self.errors,
+            "skills": [skill.to_summary(diagnostics=diagnostics) for skill in self._skills],
         }
+        if diagnostics:
+            catalog.update(root_dir=str(self.root_dir), errors=self.errors)
+        return catalog
 
     def _log_loaded_skills(self) -> None:
         """在控制台输出醒目的 Skill 加载结果，方便启动和热加载时确认生效状态。"""
