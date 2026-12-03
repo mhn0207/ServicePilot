@@ -44,7 +44,41 @@ jobs:
         run: python -m pip install -r requirements-dev.txt
       # 测试不读取 .env，也不需要模型 Key（见 tests/conftest.py）。
       - name: pytest
-        run: python -X utf8 -m pytest tests -q
+        id: pytest
+        run: python -X utf8 -m pytest tests -q -o junit_family=legacy --junitxml="${{ runner.temp }}/pytest-results.xml"
+      - name: 标注失败用例
+        if: failure() && steps.pytest.outcome == 'failure'
+        shell: python
+        run: |
+          import os
+          import re
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          report = Path(os.environ["RUNNER_TEMP"]) / "pytest-results.xml"
+          if not report.exists():
+              print("::warning::pytest exited before generating JUnit results")
+          else:
+              for case in ET.parse(report).iter("testcase"):
+                  issue = case.find("failure")
+                  if issue is None:
+                      issue = case.find("error")
+                  if issue is None:
+                      continue
+                  # Only publish function names and exception types. Parameter values,
+                  # assertions, captured output and tracebacks stay in the job log.
+                  name = case.get("name", "").split("[", 1)[0]
+                  classname = case.get("classname", "")
+                  message = f"{classname}.{name}"
+                  kind = re.findall(r": ([\w.]+(?:Error|Exception)|Failed)\s*$", issue.text or "", re.MULTILINE)
+                  if kind:
+                      message += f" ({kind[-1]})"
+                  location = case.get("file", "").replace("\\", "/")
+                  line = case.get("line", "")
+                  if re.fullmatch(r"tests/[\w/.-]+\.py", location) and line.isdecimal():
+                      print(f"::error file=backend/{location},line={int(line) + 1},title=pytest::{message}")
+                  else:
+                      print(f"::error title=pytest::{message}")
 
   frontend:
     name: 前端测试与构建
