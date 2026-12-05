@@ -12,7 +12,7 @@
   - **规范**：抽取错误码时必须结合 `core.amount_entities.AMOUNT.finditer(message)` 剔除金额字符区间，排除 `元|块|rmb|cny|usd|美元|客服|热线|电话|分|天|小时` 等后缀，且无显式前缀（如 `错误码`/`HTTP`/`报错`）的三位数字必须要求邻近上下文窗口包含技术故障关键词才可入列。
 
 - **路由与实体校验复用**：即使实体没有错误码，路由用裸 `401` 和 `500` 判定协作仍会给金额问题误加技术 Agent。意图模式和路由共用 `extract_error_codes()`，并检查主 Agent、协作 Agent 和状态合并后的金额。复现入口为 `tests/test_intent_routing.py`。
-- **历史错误码触发多余协作（待处理）**。用户说 401 已恢复、不用排查，或 500 已由同事处理、这轮只问发票时，主 Agent 均为账单，却额外启用技术 Agent。当前领域识别会从整条消息抽取错误码，排除规则要求否定动作后紧跟领域词，因此没有覆盖这两种表达。修复需要同时验证这两个反例和明确要求排障且查账的复合请求。[真实 API 复现记录](benchmarks/interview-20261203/routing.json)
+- **历史错误码触发多余协作（已修复）**。用户说明 401 已恢复、不用排查，或 500 已由同事处理、这轮只问发票时，整条消息里的错误码曾触发额外的技术 Agent。领域排除现在同时检查故障已解决或明确拒绝排查，以及随后只处理账单的指示。账单指示之后新增的技术请求仍可触发协作，包括「登录不上，帮我看下」这类没有错误码的口语请求。技术分支按新诉求检索，查账答复保留当轮排障步骤与已核实流水。回归见 `tests/test_agent_orchestrator.py::test_resolved_technical_incident_with_current_billing_scope` 和 `tests/test_chat_reliability.py::test_new_login_incident_retrieves_evidence_before_merging_ledger`。[修复前真实 API 记录](benchmarks/interview-20261203/routing.json)
 - **短路与失败融合**：向量确认窗口到期后复用正在执行的向量请求，再启动意图 LLM。可用分支归一化后仍按组得分阈值判断，弱向量不能因 LLM 失败直接决定意图。带历史、否定或复合请求保留完整识别。回归覆盖向量分歧、超时窗口和缓存按历史隔离。
 
 ## 会话记忆
@@ -32,6 +32,14 @@
 涉及目录或文件 `backend/agents/agent_orchestrator.py`。
 
 - **同一工单包含多个错误码与账单请求**。此前技术分支检索到 401 资料后，合并答复会漏掉同一工单里的 403，并返回已完成。现在逐个错误码选择排障资料，共用同一资料时只引用一次；缺少命中时使用本地错误码说明，仍无法识别时请求补充并标记部分完成。账单结论继续来自该订单流水。回归见 `tests/test_chat_reliability.py::test_cross_domain_chat_preserves_verified_ledger`。
+
+- **排障资料同时写了用户未问的错误码（已修复）**。查账加排障时，命中兼有 401、403 和 500 的文档曾引用整段，造成答复包含无关步骤。现在按错误码分段，保留相关段落里未重复写错误码的后续步骤。只有标题、或多种错误混写而无法分离时，使用本地错误码说明。回归见 `tests/test_chat_reliability.py::test_composite_diagnostics_cite_only_requested_code`。
+
+- **排障步骤写在 Markdown 子标题下（已修复）**。在旧切块里，通用子标题曾切断父标题的错误码范围。Markdown 切块里的章节路径还可能被误当作正文，导致只有标题的片段先占用该错误码。现在子标题继承父级错误码，章节路径用于定位，正文用于判断证据是否足够。回归覆盖两种切块格式，见 `tests/test_chat_reliability.py::test_composite_diagnostics_respects_markdown_sections`。
+
+- **通用问题与流水同轮请求（已修复）**。同时问积分和核对流水时，账单答复曾覆盖通用答案，并附上无关的排障提示。通用分支现在只接收可独立识别的通用问题，流水仍由工具结果渲染，排障段仅在需要排障时生成。回归见 `tests/test_chat_reliability.py::test_general_and_billing_chat_keep_independent_answer`。
+
+- **登录故障未给出新错误码（已修复）**。检索排名靠前的积分资料曾直接进入登录排障答复。现在只引用与登录或认证相关的步骤。缺少适用资料时，保留已核实流水，请用户补充信息，并将该轮标为部分完成。回归见 `tests/test_chat_reliability.py::test_composite_diagnostics_ignores_closed_incident_before_new_issue`。
 
 - **只启用通用 Agent 时的排障与查账**。通用 Agent 可以同时取到故障操作卡和订单流水。过去合并答复时根据可用的专业 Agent 判断是否引用排障资料，导致用户只看到流水。现在按本轮诉求引用已有技术证据，用户明确拒绝排障时，即使提到 HTTP 错误码，也只返回账单。回归见 `tests/test_chat_reliability.py::test_general_agent_ledger_preserves_requested_diagnostics`。
 

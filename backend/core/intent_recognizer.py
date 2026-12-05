@@ -155,6 +155,20 @@ _EXPLICIT_ERROR_CODE = re.compile(
 _CONTEXTUAL_ERROR_CODE = re.compile(rf"(?<![A-Za-z0-9¥￥.])([45]\d{{2}}){_CODE_END}", re.I)
 _ERROR_CONTEXT = ("报错", "错误", "状态码", "异常", "失败", "登录", "接口", "请求", "返回", "页面", "崩溃",
                   "error", "http", "status", "code")
+TECHNICAL_ISSUE_KEYWORDS = ("崩溃", "报错", "error", "crash", "无法登录", "登录失败")
+_BILLING_ONLY = re.compile(
+    r"^(?:(?:这|本)(?:一)?轮|现在|目前)?\s*只(?:想|要|需(?:要)?|用)?(?:请|帮我)?\s*"
+    r"(?:查(?:询)?|核对|问|咨询|看|处理)"
+)
+_BILLING_SCOPE = re.compile(r"账单|流水|发票|扣款|退款|支付|订阅")
+_CLOSED_INCIDENT = re.compile(r"已(?:经)?(?:恢复(?:正常)?|处理(?:完毕|好)?|修复|解决)(?:了)?$")
+_UNCERTAIN_RESOLUTION = re.compile(r"如果|假如|是否|可能|不确定|不知道|要是|确认|检查")
+_DECLINES_DIAGNOSIS = re.compile(
+    r"(?:暂不|先不|不用|不必|不要|无需)(?:再)?(?:排查|诊断)"
+    r"(?:技术问题|登录问题|认证问题|报错|故障)?(?:了)?$"
+)
+_REQUESTS_DIAGNOSIS = re.compile(r"(?:请|帮我|怎么|如何).{0,8}(?:排查|诊断)")
+_TECHNICAL_SYMPTOM = re.compile(r"登(?:录)?不[上进]|(?:登录|接口|页面|应用).{0,8}(?:打不开|超时|无响应|闪退)")
 
 
 def extract_error_codes(message: str, *, technical_passage: bool = False) -> List[str]:
@@ -172,6 +186,37 @@ def extract_error_codes(message: str, *, technical_passage: bool = False) -> Lis
         if outside_amount(match) and (technical_passage or any(keyword in window for keyword in _ERROR_CONTEXT)):
             codes.append(match[1])
     return list(dict.fromkeys(codes))
+
+
+def _confirms_resolution(clause: str) -> bool:
+    return bool(_CLOSED_INCIDENT.search(clause) and not _UNCERTAIN_RESOLUTION.search(clause))
+
+
+def technical_context_after_billing_only(message: str) -> str | None:
+    """Return updated technical context after a resolved incident and billing-only request.
+
+    An empty string means no new technical request. None means the message has
+    no such scope change and callers should use their ordinary interpretation.
+    """
+    clauses = [clause.strip() for clause in re.split(r"[，,。；;！？!?\n]+", message) if clause.strip()]
+    scopes = [index for index, clause in enumerate(clauses)
+              if _BILLING_ONLY.match(clause) and _BILLING_SCOPE.search(clause)]
+    if not scopes:
+        return None
+    scope = scopes[-1]
+    incidents = [index for index, clause in enumerate(clauses[:scope]) if extract_error_codes(clause)]
+    if not incidents or not any(_DECLINES_DIAGNOSIS.fullmatch(clause) or _confirms_resolution(clause)
+                                for clause in clauses[incidents[-1]:scope]):
+        return None
+
+    # Find the start of the new request without carrying over the closed code.
+    followup = [clause for clause in clauses[scope:] if not _confirms_resolution(clause)]
+    for index, clause in enumerate(followup):
+        if (extract_error_codes(clause) or _REQUESTS_DIAGNOSIS.search(clause)
+                or _TECHNICAL_SYMPTOM.search(clause)
+                or any(keyword in clause.lower() for keyword in TECHNICAL_ISSUE_KEYWORDS)):
+            return "，".join(followup[index:])
+    return ""
 
 
 def _cosine(a: List[float], b: List[float]) -> float:

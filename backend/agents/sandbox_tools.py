@@ -3,11 +3,12 @@
 import asyncio
 import re
 import sqlite3
+from collections.abc import Iterator
 from dataclasses import replace
 
 from agents.tools import lookup_error_code, make_tool
 from core.chat_progress import emit_chat_stage
-from core.intent_recognizer import extract_error_codes
+from core.intent_recognizer import extract_error_codes, technical_context_after_billing_only
 from core.order_entities import (
     ORDER_PATTERN, extract_order_ids, normalize_order_ids, order_switch_destination, switched_order_ids,
 )
@@ -38,6 +39,23 @@ _POLICY_TOPICS = {
 _POLICY_REQUEST = re.compile(
     r"规则|政策|条件|流程|材料|资料|要求|要件|时限|时效|需要|哪些|怎么|怎样|如何|能否|"
     r"是否可以|多久|能不能|可以.{0,8}吗|说明|介绍|在哪(?:里|儿)?|何处|呢[？?]?$"
+)
+_DIAGNOSTIC_CODE = (r"[ \t]*(?:(?:#{1,6}|[-*])\s+)?"
+                    r"(?:(?:HTTP|错误码|状态码)\s*[:：#]?\s*)?[45]\d{2}(?!\d)")
+# Retain sentence separators so consecutive fragments can be quoted as written.
+_DIAGNOSTIC_BOUNDARY = re.compile(
+    rf"(?<=[。；！？;!?])|(?<=[，,])(?={_DIAGNOSTIC_CODE})|(?<=\.)(?=[ \t]+{_DIAGNOSTIC_CODE})", re.I,
+)
+_DIAGNOSTIC_LABEL = re.compile(
+    rf"{_DIAGNOSTIC_CODE}(?:\s*[:：-]?\s*(?:错误|异常|故障|排障|Unauthorized|Forbidden|"
+    r"Not Found|Internal Server Error))?[\s。；！？;!?:：.,，]*", re.I,
+)
+_MARKDOWN_HEADING = re.compile(r"(#{1,6})[ \t]+")
+_MARKDOWN_BREADCRUMB = re.compile(r"\A\[章节: ([^\r\n]*)\](?:\r?\n|\Z)")
+_LOGIN_SYMPTOM = re.compile(r"登录|登不[上进]|\blog[ -]?in\b", re.I)
+_LOGIN_GUIDANCE = re.compile(
+    r"无法登录|登录(?:失败|异常|排障|故障|问题|报错|不上)|认证|鉴权|"
+    r"\blog[ -]?in (?:failure|issue|troubleshooting)\b|\b(?:auth|authentication|token)\b", re.I,
 )
 
 
@@ -76,17 +94,100 @@ def _passages(searches):
                 yield hit
 
 
+def _has_diagnostic_guidance(fragments: list[str]) -> bool:
+    return any(re.search(r"\w", text) and not _MARKDOWN_HEADING.match(text)
+               and not _DIAGNOSTIC_LABEL.fullmatch(text)
+               for fragment in fragments if (text := fragment.strip()))
+
+
+def _diagnostic_fragments(content: str) -> list[str]:
+    fragments = []
+    for line in content.splitlines(keepends=True):
+        if _MARKDOWN_HEADING.match(line.lstrip()):
+            fragments.append(line)
+        else:
+            fragments.extend(_DIAGNOSTIC_BOUNDARY.split(line))
+    return fragments
+
+
+def _diagnostic_blocks(fragments: list[str], initial_codes: set[str]) -> Iterator[tuple[set[str], list[str]]]:
+    """Follow Markdown heading ancestry and split prose at changes in the error codes."""
+    block_codes = initial_codes
+    block = []
+    headings: list[tuple[int, set[str]]] = []
+    for fragment in fragments:
+        codes = set(extract_error_codes(fragment, technical_passage=True))
+        heading = _MARKDOWN_HEADING.match(fragment.strip())
+        if heading:
+            level = len(heading[1])
+            while headings and headings[-1][0] >= level:
+                headings.pop()
+            codes = codes or (headings[-1][1] if headings else initial_codes)
+            headings.append((level, codes))
+        if (heading or codes) and codes != block_codes:
+            if block:
+                yield block_codes, block
+            block_codes, block = codes, []
+        block.append(fragment)
+    if block:
+        yield block_codes, block
+
+
 def _diagnostic_sections(req, searches):
-    codes = extract_error_codes(req.message)
+    updated_context = technical_context_after_billing_only(req.message)
+    if updated_context == "":
+        return [], True
+    technical_message = req.message if updated_context is None else updated_context
+    codes = extract_error_codes(technical_message)
+    needs_login_guidance = not codes and _LOGIN_SYMPTOM.search(technical_message)
+    requested = set(codes)
+    closed_codes = set(extract_error_codes(req.message)) if updated_context and not codes else set()
     evidence = {}
     for hit in _passages(searches):
         title = hit.get("title") or "知识库"
         content = hit["content"].strip()
         section = f'排障参考《{title}》：\n{content}'
-        if not codes:
-            return [section], True
-        for code in extract_error_codes(f'{title}\n{content}', technical_passage=True):
-            evidence.setdefault(code, section)
+        breadcrumb = _MARKDOWN_BREADCRUMB.match(content)
+        section_codes = set()
+        breadcrumb_codes = set()
+        if breadcrumb:
+            content = content[breadcrumb.end():]
+            for heading in breadcrumb[1].split(" > "):
+                codes_in_heading = set(extract_error_codes(heading, technical_passage=True))
+                if codes_in_heading:
+                    section_codes = codes_in_heading
+                    breadcrumb_codes.update(codes_in_heading)
+        fragments = _diagnostic_fragments(content)
+        title_codes = set(extract_error_codes(title, technical_passage=True))
+        passage_codes = set(extract_error_codes(content, technical_passage=True))
+        hit_codes = title_codes | passage_codes | breadcrumb_codes
+        if not codes and not hit_codes & closed_codes:
+            if _has_diagnostic_guidance(fragments) and (not needs_login_guidance or _LOGIN_GUIDANCE.search(section)):
+                return [section], True
+            continue
+        eligible_codes = requested or hit_codes - closed_codes
+        initial_codes = section_codes
+        if not initial_codes and (len(title_codes) == 1 or not passage_codes):
+            initial_codes = title_codes
+
+        # Mixed or unrelated blocks stay out of the citation, including their
+        # unlabelled continuation sentences.
+        excerpts = []
+        covered_codes = set()
+        for block_codes, block in _diagnostic_blocks(fragments, initial_codes):
+            if block_codes <= eligible_codes and block_codes - evidence.keys() and _has_diagnostic_guidance(block):
+                excerpts.append("".join(block).strip().rstrip("，,"))
+                covered_codes.update(block_codes)
+        if excerpts:
+            if hit_codes - covered_codes:
+                heading = f"排障参考《{title}》：" if title_codes <= eligible_codes else "排障参考："
+                section = heading + "\n" + "\n".join(excerpts)
+            if not codes:
+                if not needs_login_guidance or _LOGIN_GUIDANCE.search(section):
+                    return [section], True
+                continue
+            for code in covered_codes:
+                evidence.setdefault(code, section)
 
     if not codes:
         return ["本轮缺少可引用的排查资料。请提供故障提示、发生时间或相关操作卡名称。"], False

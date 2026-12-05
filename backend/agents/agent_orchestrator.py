@@ -45,9 +45,13 @@ from agents.tools import (
     general_tools,
     technical_tools,
 )
+from core.amount_entities import AMOUNT
 from core.chat_progress import emit_chat_stage
 from core.env import env_bool, env_value
-from core.intent_recognizer import IntentCategory, IntentRecognizer, UrgencyLevel, extract_error_codes
+from core.intent_recognizer import (
+    TECHNICAL_ISSUE_KEYWORDS, IntentCategory, IntentRecognizer, UrgencyLevel,
+    extract_error_codes, technical_context_after_billing_only,
+)
 from core.llm_utils import create_message, extract_text_content
 from core.order_entities import BARE_ORDER_PATTERN
 from core.request_budget import POLICY, phase_budget, can_start, limit_timeout, observe, remaining
@@ -57,6 +61,37 @@ logger = logging.getLogger(__name__)
 
 # Task-local observational identity; no shared tool/model state.
 tool_call_context = ContextVar("agent_tool_call_context", default=None)
+
+_GENERAL_SERVICE_TOPICS = ("物流", "快递", "配送", "会员", "积分")
+_GENERAL_SERVICE_QUESTION = re.compile(
+    r"[？?]|怎么|如何|哪里|哪儿|何时|什么时候|多久|多少|什么|哪些|为何|"
+    r"(?:帮我|帮忙|请|想)(?:查|看|问|咨询|了解)"
+)
+_LEDGER_CLAIM = re.compile(
+    r"流水|账单|欠款|扣款|扣费|(?:扣|付|收)了|实扣|入账|预授权|冻结|结算|退款|支付|"
+    r"金额|[两二三]笔|第[一二两三\d]+笔|\bCHG-|[$€£]", re.I,
+)
+
+
+def _general_question_alongside_ledger(message: str) -> str:
+    """Isolate a separately asked service question before sending it to GeneralAgent."""
+    clauses = re.split(r"(?<=[。！？!?；;\n])|(?=同时|另外|顺便|还有|也请|并请)|[，,](?=\s*(?:请|再|也)?(?:查|核对))",
+                       message)
+    return " ".join(clause.strip() for clause in clauses
+                    if any(topic in clause for topic in _GENERAL_SERVICE_TOPICS)
+                    and _GENERAL_SERVICE_QUESTION.search(clause)
+                    and not _LEDGER_CLAIM.search(clause)
+                    and not any(keyword in clause.lower() for keyword in TECHNICAL_ISSUE_KEYWORDS)
+                    and not extract_error_codes(clause))
+
+
+def _general_answer_alongside_ledger(content: str) -> str:
+    """Keep isolated service statements and drop any line that discusses payment facts."""
+    if not (_LEDGER_CLAIM.search(content) or AMOUNT.search(content)):
+        return content.strip()
+    return "\n".join(line for raw_line in content.splitlines() if (line := raw_line.strip())
+                     and any(topic in line for topic in _GENERAL_SERVICE_TOPICS)
+                     and not (_LEDGER_CLAIM.search(line) or AMOUNT.search(line)))
 
 
 # ── 数据结构 ──────────────────────────────────────────────────────────────────
@@ -393,6 +428,7 @@ class BaseAgent:
             messages.append({"role": "user", "content": f"[结构化实体]\n{_clean(entities_text)}"})
         question = _clean(req.message)
         scope = {
+            AgentType.GENERAL: "只回答分配给当前分支的通用客服问题。",
             AgentType.TECHNICAL: "仅处理技术故障和排查步骤。账单由另一分支处理，请跳过账单问题，不评价流水或退款。",
             AgentType.BILLING: "仅处理订单、账单与资金核验。技术故障由另一分支处理，请跳过技术排障。",
         }.get(req.parallel_scope)
@@ -848,7 +884,8 @@ class ResponseComposer:
     async def compose(self, req: Request, responses: List[AgentResponse]) -> str:
         return (await self.compose_result(req, responses)).content
 
-    async def compose_result(self, req: Request, responses: List[AgentResponse], *, supporting_searches=None) -> AgentCallResult:
+    async def compose_result(self, req: Request, responses: List[AgentResponse], *, supporting_searches=None,
+                             scoped_general: AgentResponse | None = None) -> AgentCallResult:
         successful = [response for response in responses if response.success and response.content.strip()]
         status = "success" if len(successful) == len(responses) and all(r.status == "success" for r in successful) else "partial"
         billing = [response for response in responses if response.ledger_requested]
@@ -856,6 +893,13 @@ class ResponseComposer:
             emit_chat_stage("composing")
             results = {order_id: result for response in billing for order_id, result in response.ledger_results.items()}
             answer, complete = format_ledger_answer(req, results, supporting_searches=supporting_searches)
+            if scoped_general is not None:
+                general = _general_answer_alongside_ledger(scoped_general.content)
+                if scoped_general.success and general:
+                    answer = f"{general}\n\n{answer}"
+                else:
+                    answer += "\n\n本轮暂未获得通用问题的可用答复。"
+                    complete = False
             return AgentCallResult(answer, status=status if complete else "partial")
         if not successful:
             return AgentCallResult("抱歉，所有 Agent 均处理失败。", status="failed")
@@ -1107,10 +1151,7 @@ class AgentOrchestrator:
 
         # 复杂问题自动并行协作，例如同一句同时涉及登录故障和扣款/退款。
         decision = self._route_decision(req)
-        req.ledger_requested = (req.authenticated and decision.primary_agent != AgentType.ESCALATION
-                                and ORDER_LOOKUP in getattr(self, "_shared_tools", {})
-                                and AgentType.BILLING not in self._declined_domains(req.message)
-                                and requests_order_ledger(req.message))
+        req.ledger_requested = decision.primary_agent != AgentType.ESCALATION and self._will_check_ledger(req)
         if decision.multi_agent:
             emit_chat_stage("agent_routing", agents=[agent.value for agent in decision.agent_types], mode="parallel")
             return await self.run_parallel(req, decision)
@@ -1166,8 +1207,12 @@ class AgentOrchestrator:
         """
         t0 = time.monotonic()
         agent_types = decision.agent_types
-        branch_reqs = [
-            replace(
+        updated_context = technical_context_after_billing_only(req.message)
+        general_question = _general_question_alongside_ledger(req.message) if req.ledger_requested else ""
+        branch_reqs = []
+        general_branch = None
+        for agent_type in agent_types:
+            branch_req = replace(
                 req,
                 tool_attempts=[],
                 # Reservations are shared within this event loop. The tool
@@ -1177,19 +1222,34 @@ class AgentOrchestrator:
                 retrieval_results={},
                 parallel_scope=agent_type,
             )
-            for agent_type in agent_types
-        ]
+            if agent_type == AgentType.TECHNICAL and updated_context:
+                branch_req.message = updated_context
+                branch_req.entities = {**req.entities, "error_code": extract_error_codes(updated_context)}
+            if agent_type == AgentType.GENERAL and general_question:
+                general_branch = len(branch_reqs)
+                branch_req.message = general_question
+                branch_req.context = ""
+                branch_req.entities = {}
+                branch_req.intent = IntentCategory.QUERY
+                branch_req.intent_group = IntentCategory.QUERY.value
+            branch_reqs.append(branch_req)
         tasks = [self._execute(b_req, at) for b_req, at in zip(branch_reqs, agent_types)]
         responses = await asyncio.gather(*tasks, return_exceptions=True)
-        supporting_searches = []
-        for b_req in branch_reqs:
+        supporting_searches = [] if AgentType.TECHNICAL in self._requested_domains(req) else None
+        for index, b_req in enumerate(branch_reqs):
             req.tool_attempts.extend(b_req.tool_attempts)
+            if index == general_branch:
+                continue
             req.retrieval_results.update(b_req.retrieval_results)
-            if b_req.parallel_scope != AgentType.BILLING:
+            if supporting_searches is not None and b_req.parallel_scope != AgentType.BILLING:
                 supporting_searches.extend(b_req.retrieval_results.values())
 
         valid_responses = [r for r in responses if isinstance(r, AgentResponse)]
-        composed = await self._composer.compose_result(req, valid_responses, supporting_searches=supporting_searches)
+        general = responses[general_branch] if general_branch is not None else None
+        composed = await self._composer.compose_result(
+            req, valid_responses, supporting_searches=supporting_searches,
+            scoped_general=general if isinstance(general, AgentResponse) else None,
+        )
         if len(valid_responses) != len(responses) and composed.status == "success":
             composed.status = "partial"
         escalated = any(isinstance(r, AgentResponse) and r.escalate for r in responses)
@@ -1363,9 +1423,9 @@ class AgentOrchestrator:
         ):
             scores[AgentType.BILLING] += 0.75
 
-        technical_kws = ["崩溃", "报错", "error", "crash", "无法登录", "登录失败", "验证码"]
+        technical_kws = (*TECHNICAL_ISSUE_KEYWORDS, "验证码")
         billing_kws = ["退款", "退货", "扣款", "发票", "账单", "支付", "订阅", "refund", "invoice", "多扣"]
-        general_kws = ["订单", "物流", "快递", "配送", "会员", "积分", "咨询", "帮助"]
+        general_kws = ("订单", *_GENERAL_SERVICE_TOPICS, "咨询", "帮助")
 
         technical_hits = sum(1 for kw in technical_kws if kw in msg)
         technical_hits += len({"401", "500"}.intersection(extract_error_codes(msg)))
@@ -1407,7 +1467,15 @@ class AgentOrchestrator:
         )
 
     def _collaboration_targets(self, req: Request) -> List[AgentType]:
-        return [domain for domain in self._requested_domains(req) if self._pool.get(domain)]
+        targets = self._requested_domains(req)
+        if self._will_check_ledger(req) and _general_question_alongside_ledger(req.message):
+            targets.append(AgentType.GENERAL)
+        return [domain for domain in targets if self._pool.get(domain)]
+
+    def _will_check_ledger(self, req: Request) -> bool:
+        return (req.authenticated and ORDER_LOOKUP in getattr(self, "_shared_tools", {})
+                and requests_order_ledger(req.message)
+                and AgentType.BILLING not in self._declined_domains(req.message))
 
     @classmethod
     def _requested_domains(cls, req: Request) -> List[AgentType]:
@@ -1415,14 +1483,13 @@ class AgentOrchestrator:
         msg = req.message.lower()
         targets: List[AgentType] = []
 
-        technical_kws = ["崩溃", "报错", "error", "crash", "无法登录", "登录失败"]
         billing_kws = ["退款", "扣款", "发票", "账单", "支付", "订阅", "refund", "invoice"]
 
         if req.intent in (
             IntentCategory.TECHNICAL,
             IntentCategory.TECHNICAL_LOGIN,
             IntentCategory.TECHNICAL_CRASH,
-        ) or any(kw in msg for kw in technical_kws) or extract_error_codes(msg):
+        ) or any(kw in msg for kw in TECHNICAL_ISSUE_KEYWORDS) or extract_error_codes(msg):
             targets.append(AgentType.TECHNICAL)
         if req.intent in (
             IntentCategory.BILLING,
@@ -1441,12 +1508,16 @@ class AgentOrchestrator:
     def _declined_domains(message: str) -> set[AgentType]:
         """Honor explicitly declined work even when its keywords appear in the request."""
         negated_action = r"(?:暂不|先不|不用|不必|不要|无需)(?:查询|核对|处理|排查|诊断)"
-        targets = {
-            AgentType.BILLING: r"(?:账单|扣款|发票|退款|订阅)",
-            AgentType.TECHNICAL: r"(?:技术问题|登录问题|认证问题|报错|故障)",
-        }
-        return {agent for agent, pattern in targets.items()
-                if re.search(negated_action + r"\s*" + pattern, message)}
+        updated_context = technical_context_after_billing_only(message)
+        technical_message = message if updated_context is None else updated_context
+        declined = set()
+        if re.search(negated_action + r"\s*(?:账单|扣款|发票|退款|订阅)", message):
+            declined.add(AgentType.BILLING)
+        if updated_context == "" or re.search(
+            negated_action + r"\s*(?:技术问题|登录问题|认证问题|报错|故障)", technical_message,
+        ):
+            declined.add(AgentType.TECHNICAL)
+        return declined
 
     def _needs_clarification(self, req: Request) -> bool:
         """低置信度且无明确意图时，先追问，避免误路由。"""

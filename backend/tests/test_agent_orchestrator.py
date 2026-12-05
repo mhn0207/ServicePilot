@@ -2,6 +2,8 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import pytest
+
 from agents.agent_orchestrator import (
     AgentProfile,
     AgentResponse,
@@ -160,6 +162,37 @@ def test_declining_billing_keeps_payment_page_case_in_technical_domain():
     req = make_request(message="付款页面登录报 401，请只排查认证失败；暂不查询账单或扣款。")
     decision = orchestrator._route_decision(req)
     assert decision.agent_types == [AgentType.TECHNICAL]
+
+
+@pytest.mark.parametrize("message, intent, expected", [
+    ("刚才登录曾经报 401，但已经恢复了，不用排查；只帮我核对沙盒订单 ORD-20261024 的两笔流水。",
+     IntentCategory.PAYMENT_ISSUE, {AgentType.BILLING}),
+    ("接口 500 的事同事已处理，这轮只想问发票抬头写错怎么处理。",
+     IntentCategory.INVOICE, {AgentType.BILLING}),
+    ("接口 500 已恢复，但报表现在报 403，请帮我排查；同时核对订单 ORD-20261024 的两条流水。",
+     IntentCategory.TECHNICAL, {AgentType.TECHNICAL, AgentType.BILLING}),
+    ("接口 500 已恢复，这轮只想问发票抬头；另外现在又报 403，请帮我排查。",
+     IntentCategory.INVOICE, {AgentType.TECHNICAL, AgentType.BILLING}),
+    ("刚才接口报 500，已经恢复了。这轮只想问发票抬头。对了，我现在无法登录，请帮我恢复登录。",
+     IntentCategory.INVOICE, {AgentType.TECHNICAL, AgentType.BILLING}),
+    ("刚才接口报 500，已经恢复了。这轮只想问发票抬头。对了，我现在登录不上，帮我看下。",
+     IntentCategory.INVOICE, {AgentType.TECHNICAL, AgentType.BILLING}),
+    ("接口 500 已恢复，这轮只想问发票抬头。另外登录页面打不开，怎么恢复？",
+     IntentCategory.INVOICE, {AgentType.TECHNICAL, AgentType.BILLING}),
+    ("旧接口报 500，不用排查故障。这轮只问发票抬头。另外我现在无法登录，请帮我恢复登录。",
+     IntentCategory.INVOICE, {AgentType.TECHNICAL, AgentType.BILLING}),
+    ("接口 500 已恢复，这轮只想问发票抬头。另外登录失败也已经解决了。",
+     IntentCategory.INVOICE, {AgentType.BILLING}),
+    ("接口 500 已恢复，这轮只想问发票抬头。另外刚才登录不上的问题也已经解决了。",
+     IntentCategory.INVOICE, {AgentType.BILLING}),
+    ("接口报 500，不确定是否已经恢复，这轮只想问发票抬头怎么处理。",
+     IntentCategory.INVOICE, {AgentType.TECHNICAL, AgentType.BILLING}),
+])
+def test_resolved_technical_incident_with_current_billing_scope(message, intent, expected):
+    orchestrator = AgentOrchestrator(api_key="fixture", client=FakeClient())
+    req = make_request(message=message, intent=intent)
+    assert set(orchestrator._route_decision(req).agent_types) == expected
+    assert set(orchestrator._requested_domains(req)) == expected
 
 
 def test_order_ledger_terms_add_billing_agent_without_billing_intent():

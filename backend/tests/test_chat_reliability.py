@@ -728,7 +728,8 @@ async def test_cross_domain_chat_preserves_verified_ledger(
     order = "ORD-20269999" if ledger_state == "missing" else DEMO_ORDER_ID
     read = Mock(wraps=store.order_ledger, side_effect=error)
     monkeypatch.setattr(store, "order_ledger", read)
-    passage = "401 可先检查 Token 是否过期。Check $TOKEN. Check the URL."
+    passage = ("401 可先检查 Token 是否过期。若签发环境不同，请切换到匹配环境后再试。"
+               "403 应核对账号、租户和资源权限，500 应记录发生时间。再请有权限的同事查看服务日志。")
     evidence = SimpleNamespace(success=True, data=[{"title": "认证排障", "content": passage}])
     manager = SimpleNamespace(call=AsyncMock(return_value=evidence))
     orch.set_shared_tools({**build_sandbox_tools(store), **build_shared_rag_tools(manager)})
@@ -759,8 +760,10 @@ async def test_cross_domain_chat_preserves_verified_ledger(
     assert ORDER_LOOKUP in result["tools_used"]
     read.assert_called_once_with(DEMO_USER_ID, order)
     assert "401 可先检查 Token 是否过期" in result["response"]
-    assert "403 排障建议" in result["response"] and "资源权限" in result["response"]
-    assert "Check $TOKEN. Check the URL." in result["response"]
+    assert "请切换到匹配环境后再试" in result["response"]
+    assert "403 应核对账号、租户和资源权限" in result["response"]
+    assert "500" not in result["response"] and "记录发生时间" not in result["response"]
+    assert "查看服务日志" not in result["response"]
     assert all(amount not in result["response"] for amount in ("888 元", "$777", "999 元"))
     assert "第二笔已结算" not in result["response"] and "两次都成功了" not in result["response"]
     if ledger_state != "available":
@@ -773,6 +776,52 @@ async def test_cross_domain_chat_preserves_verified_ledger(
     assert all("tools" in call.kwargs for call in model.messages.create.await_args_list)
     assert (await http.post("/chat", json=payload, headers=owner)).json() == result
     assert sandbox_review_ids(store) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("intent, general_reply, expected_status", [
+    (IntentCategory.QUERY, "会员积分在订单完成后 24 小时到账。", "success"),
+    (IntentCategory.PAYMENT_ISSUE, "会员积分在订单完成后 24 小时到账。", "success"),
+    (IntentCategory.QUERY, "会员积分在订单完成后 24 小时到账。\n第二笔已结算 999 元。", "success"),
+    (IntentCategory.QUERY, "会员积分在订单完成后 24 小时到账。第二笔已结算 999 元。", "partial"),
+])
+async def test_general_and_billing_chat_keep_independent_answer(services, sandbox, intent, general_reply, expected_status):
+    from agents.sandbox_tools import ORDER_LOOKUP, build_sandbox_tools
+
+    _, orch, model, http = services
+    store, owner, _ = sandbox
+    orch.set_shared_tools(build_sandbox_tools(store))
+    orch.recognize_intent.side_effect = None
+    orch.recognize_intent.return_value = IntentResult(
+        intent, .95, UrgencyLevel.LOW, intent.value, {"order_id": [DEMO_ORDER_ID]}, "test", 0,
+    )
+    general_questions = []
+
+    async def reply(**kwargs):
+        tools = {tool["name"] for tool in kwargs["tools"]}
+        current = kwargs["messages"][-1]["content"]
+        if ORDER_LOOKUP in tools:
+            if isinstance(current, list):
+                return text_response("两笔流水已核对。")
+            return SimpleNamespace(content=[{"type": "tool_use", "id": "ledger", "name": ORDER_LOOKUP,
+                                             "input": {"order_id": DEMO_ORDER_ID}}])
+        general_questions.append(current.rsplit("[用户原始请求]\n", 1)[-1])
+        return text_response(general_reply)
+
+    model.messages.create.side_effect = reply
+    payload = body(f"会员积分什么时候到账？顺便核对订单 {DEMO_ORDER_ID} 的两条流水。")
+    response = await http.post("/chat", json=payload, headers=owner)
+    assert response.status_code == 200
+    result = response.json()
+    assert set(result["agent_types"]) == {"general", "billing"}
+    assert result["status"] == expected_status
+    assert general_questions == ["会员积分什么时候到账？"]
+    answer = result["response"]
+    assert ("会员积分在订单完成后 24 小时到账" in answer) == (expected_status == "success")
+    assert "排查资料" not in answer and "999 元" not in answer and "第二笔已结算" not in answer
+    assert "CHG-DEMO-01：199.00 元，已入账" in answer
+    assert "CHG-DEMO-02：199.00 元，预授权冻结（未入账）" in answer
+    assert (await http.post("/chat", json=payload, headers=owner)).json() == result
 
 
 @pytest.mark.asyncio
@@ -822,11 +871,138 @@ def test_composite_diagnostics_deduplicate_shared_evidence_and_flag_uncovered_co
     ledger = {order: {"success": True, **store.order_ledger(DEMO_USER_ID, order)}}
     req = SimpleNamespace(message=f"登录报 401、导出报 403、通知报 599，核对订单 {order} 流水", retrieval_results={})
     passages = [{"title": "套餐价目", "content": "套餐 599 元，内部资料编号 1401。"},
-                {"title": "认证与权限", "content": "401 核对签名，403 核对访问范围。"}]
+                {"title": "认证与权限", "content": "401 核对签名，403 核对访问范围。\n## HTTP 599"}]
     answer, complete = format_ledger_answer(req, ledger, supporting_searches=[{"result": {"results": passages}}])
     assert not complete and "599 排障建议" in answer and "补充完整错误信息" in answer
     assert answer.count("核对访问范围") == 1 and "套餐价目" not in answer
     assert "CHG-DEMO-01" in answer and "CHG-DEMO-02" in answer
+
+
+@pytest.mark.parametrize("title, passage, expected, excluded", [
+    ("技术可靠性排查", "HTTP 401 时先检查 Token、签名和环境。403 应核对权限，500 应记录发生时间。",
+     "HTTP 401 时先检查 Token、签名和环境。", ("403", "500", "记录发生时间")),
+    ("401 / 500 排查", "401 核对签名、401 核对设备时间；500 查看依赖服务。",
+     "401 核对签名、401 核对设备时间；", ("500", "依赖服务")),
+    ("认证排查", "401 和 403 均建议联系值班人员，检查应用配置。",
+     "401 排障建议", ("403", "联系值班人员")),
+    ("HTTP 401", "检查企业控制台的签名配置。",
+     "检查企业控制台的签名配置。", ("403", "500")),
+    ("接口操作卡", "HTTP 401。请确认 Token 是否由同一环境签发。HTTP 500。请提供发生时间。",
+     "请确认 Token 是否由同一环境签发。", ("500", "请提供发生时间")),
+    ("接口操作卡", "## HTTP 401\n请核对签发环境。\n## HTTP 500\n请提供发生时间。",
+     "请核对签发环境。", ("500", "请提供发生时间")),
+    ("接口操作卡", "## HTTP 401\n## HTTP 500\n请提供发生时间。",
+     "401 排障建议", ("500", "请提供发生时间")),
+    ("接口操作卡", "HTTP 401 Unauthorized",
+     "401 排障建议", ("Unauthorized",)),
+    ("接口操作卡", "HTTP 401. Verify the token issuer. HTTP 500. Inspect the server logs.",
+     "Verify the token issuer.", ("500", "Inspect the server logs")),
+])
+def test_composite_diagnostics_cite_only_requested_code(sandbox, title, passage, expected, excluded):
+    from agents.sandbox_tools import format_ledger_answer
+
+    store, _, _ = sandbox
+    order = DEMO_ORDER_ID
+    ledger = {order: {"success": True, **store.order_ledger(DEMO_USER_ID, order)}}
+    req = SimpleNamespace(message=f"登录报 401，请排查并核对订单 {order} 的流水", retrieval_results={})
+    searches = [{"result": {"results": [{"title": title, "content": passage}]}}]
+    answer, complete = format_ledger_answer(req, ledger, supporting_searches=searches)
+    assert complete and expected in answer
+    assert all(text not in answer for text in excluded)
+    assert "CHG-DEMO-01" in answer and "CHG-DEMO-02" in answer
+
+
+@pytest.mark.parametrize("strategy", ["legacy", "markdown-v1"])
+@pytest.mark.parametrize("with_steps", [True, False])
+def test_composite_diagnostics_respects_markdown_sections(sandbox, strategy, with_steps):
+    from agents.sandbox_tools import format_ledger_answer
+    from tooling.knowledge_chunks import chunk_text
+
+    store, _, _ = sandbox
+    order = DEMO_ORDER_ID
+    ledger = {order: {"success": True, **store.order_ledger(DEMO_USER_ID, order)}}
+    req = SimpleNamespace(message=f"导出接口返回 HTTP 429，请排查并核对订单 {order} 的流水。", retrieval_results={})
+    source = "## HTTP 429？请求频率限制\n### 恢复步骤\n"
+    if with_steps:
+        source += "按响应头 Retry-After 的秒数等待，随后重试。\n"
+    source += "## HTTP 500\n### 服务器排查\n记录服务端日志。"
+    passages = [{"title": "导出服务操作卡", "content": chunk} for chunk in chunk_text(source, strategy=strategy)]
+    answer, complete = format_ledger_answer(req, ledger, supporting_searches=[{"result": {"results": passages}}])
+    assert complete == with_steps
+    assert ("按响应头 Retry-After 的秒数等待" in answer) == with_steps
+    assert ("补充完整错误信息" in answer) != with_steps
+    assert "500" not in answer and "记录服务端日志" not in answer
+    assert "CHG-DEMO-01" in answer and "CHG-DEMO-02" in answer
+
+
+@pytest.mark.parametrize("new_issue, has_login_passage", [
+    ("无法登录，请帮我恢复登录", True),
+    ("登录报 401，请帮我恢复登录", True),
+    ("登录不上，帮我看下", False),
+])
+def test_composite_diagnostics_ignores_closed_incident_before_new_issue(sandbox, new_issue, has_login_passage):
+    from agents.sandbox_tools import format_ledger_answer
+
+    store, _, _ = sandbox
+    order = DEMO_ORDER_ID
+    ledger = {order: {"success": True, **store.order_ledger(DEMO_USER_ID, order)}}
+    req = SimpleNamespace(
+        message=f"接口 500 已恢复，这轮只查订单 {order} 的流水。另外我现在{new_issue}。",
+        retrieval_results={},
+    )
+    passage = "401 登录失败时，请核对登录环境和账号。"
+    mixed = passage + "500 应记录发生时间。再请同事查看服务日志。"
+    hits = [{"title": "会员积分", "content": "订单确认完成后 48 小时发放积分，登录会员中心后可查看。"}]
+    if has_login_passage:
+        hits.append({"title": "登录排障", "content": mixed})
+    searches = [{"result": {"results": hits}}]
+    answer, complete = format_ledger_answer(req, ledger, supporting_searches=searches)
+    assert complete == has_login_passage
+    assert (passage in answer) == has_login_passage
+    assert ("缺少可引用的排查资料" in answer) != has_login_passage
+    assert all(unrelated not in answer for unrelated in ("500", "查看服务日志", "会员积分", "发放积分"))
+    assert "CHG-DEMO-01" in answer and "CHG-DEMO-02" in answer
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("symptom, ask", [("无法登录", "请帮我恢复登录"), ("登录不上", "帮我看下")])
+async def test_new_login_incident_retrieves_evidence_before_merging_ledger(services, sandbox, symptom, ask):
+    from agents.sandbox_tools import ORDER_LOOKUP, build_sandbox_tools
+    from agents.tools import build_shared_rag_tools
+
+    _, orch, model, http = services
+    store, owner, _ = sandbox
+    passage = "401 登录失败时，请核对签发环境和账号。500 应记录发生时间。"
+    evidence = SimpleNamespace(success=True, data=[{"title": "登录排障", "content": passage}])
+    manager = SimpleNamespace(call=AsyncMock(return_value=evidence))
+    orch.set_shared_tools({**build_sandbox_tools(store), **build_shared_rag_tools(manager)})
+
+    async def reply(**kwargs):
+        current = kwargs["messages"][-1]["content"]
+        if isinstance(current, list):
+            return text_response("已完成核对。")
+        tools = {tool["name"] for tool in kwargs["tools"]}
+        if ORDER_LOOKUP in tools:
+            assert DEMO_ORDER_ID in current
+            tool, args = ORDER_LOOKUP, {"order_id": DEMO_ORDER_ID}
+        else:
+            assert symptom in current and "500" not in current
+            role_packet = next(item["content"] for item in kwargs["messages"] if "[角色输入契约]" in item["content"])
+            assert '"error_codes": []' in role_packet and "500" not in role_packet
+            assert kwargs.get("tool_choice") == {"type": "tool", "name": "search_knowledge_base"}
+            tool, args = "search_knowledge_base", {"query": "恢复登录", "top_k": 3}
+        return SimpleNamespace(content=[{"type": "tool_use", "id": tool, "name": tool, "input": args}])
+
+    model.messages.create.side_effect = reply
+    message = (f"接口 500 已恢复，这轮只查订单 {DEMO_ORDER_ID} 的流水。"
+               f"另外我现在{symptom}，{ask}。")
+    response = await http.post("/chat", json=body(message), headers=owner)
+    assert response.status_code == 200
+    result = response.json()
+    assert result["status"] == "success" and set(result["agent_types"]) == {"technical", "billing"}
+    manager.call.assert_awaited_once_with("knowledge_search", {"query": "恢复登录", "top_k": 3})
+    assert "请核对签发环境和账号" in result["response"] and "500" not in result["response"]
+    assert "CHG-DEMO-01" in result["response"] and "CHG-DEMO-02" in result["response"]
 
 
 @pytest.mark.asyncio
